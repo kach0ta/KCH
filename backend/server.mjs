@@ -626,7 +626,7 @@ const server = createServer(async (req, res) => {
       const rows = db.prepare(`
         SELECT c.id,c.kind,c.title,c.created_at,m.role
         FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
-        WHERE m.user_id = ? ORDER BY c.created_at DESC LIMIT 100
+        WHERE m.user_id = ? ORDER BY c.created_at DESC
       `).all(me.id);
       return reply(res, { conversations: rows });
     }
@@ -660,6 +660,29 @@ const server = createServer(async (req, res) => {
       });
       create();
       return reply(res, { id, kind: d.kind, title }, 201);
+    }
+
+    const conversationDeleteMatch = path.match(/^\/v1\/conversations\/([0-9a-f-]+)$/i);
+    if (conversationDeleteMatch && req.method === "DELETE") {
+      const conversationId = conversationDeleteMatch[1];
+      const member = db.prepare("SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?")
+        .get(conversationId, me.id);
+      if (!member) return error(res, "not_found", 404);
+      const leave = db.transaction(() => {
+        db.prepare("DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?")
+          .run(conversationId, me.id);
+        const remaining = db.prepare("SELECT COUNT(*) AS count FROM conversation_members WHERE conversation_id = ?")
+          .get(conversationId).count;
+        if (remaining === 0) {
+          db.prepare("DELETE FROM conversations WHERE id = ?").run(conversationId);
+          return { deleted: true, remainingMembers: 0 };
+        }
+        return { deleted: false, remainingMembers: remaining };
+      });
+      const result = leave();
+      checkpointStorage();
+      return reply(res, { ok: true, conversationId, removedForCurrentUser: true,
+        conversationDeleted: result.deleted, remainingMembers: result.remainingMembers });
     }
 
     const match = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/messages(?:\/([0-9a-f-]+))?$/i);
