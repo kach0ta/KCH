@@ -52,6 +52,8 @@ public final class PreKeyApiClient {
         }
 
         public byte[] getIdentityPublicKey() { return identityPublicKey.clone(); }
+        public String getIdentityFingerprint() { return identityFingerprint; }
+        public SignedPreKeyBundle getSignedPreKey() { return signedPreKey; }
 
         /**
          * Verifies the server fingerprint, the caller-confirmed fingerprint,
@@ -88,6 +90,9 @@ public final class PreKeyApiClient {
 
         public String getAccountId() { return source.accountId; }
         public String getDeviceId() { return source.deviceId; }
+        public String getIdentityFingerprint() { return pinnedFingerprint; }
+        public byte[] getIdentityPublicKey() { return source.getIdentityPublicKey(); }
+        public SignedPreKeyBundle getSignedPreKey() { return source.signedPreKey; }
 
         private boolean identityStillMatches() throws GeneralSecurityException {
             String calculated = DeviceIdentity.fingerprint(source.identityPublicKey);
