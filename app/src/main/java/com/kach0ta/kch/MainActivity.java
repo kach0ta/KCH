@@ -492,7 +492,8 @@ public final class MainActivity extends Activity {
         LinearLayout card=panel();
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams p=params();p.topMargin=dp(9);content.addView(card,p);
+        LinearLayout.LayoutParams p=params();p.topMargin=0;content.addView(card,p);
+        card.setPadding(dp(8),dp(8),dp(8),dp(8));card.setBackgroundColor(Color.TRANSPARENT);
         TextView avatar=label(initials(title),18,WHITE,true);
         avatar.setGravity(Gravity.CENTER);
         avatar.setBackground(glass(0xCC604E91,0xCC32718B,50));
@@ -546,7 +547,7 @@ public final class MainActivity extends Activity {
             LinearLayout card=(LinearLayout)view;
             Object tag=card.getTag();if(!(tag instanceof String))continue;
             String id=(String)tag;boolean selected=selectedChats.contains(id);
-            card.setBackground(selected?glass(0xFF485A82,0xFF514477,22):glass(0xD9272D49,0xCC292744,22));
+            card.setBackground(selected?glass(0xFF485A82,0xFF514477,22):null);
             card.setElevation(selected?dp(4):0);
             if(card.getChildCount()>0&&card.getChildAt(0) instanceof TextView){
                 card.getChildAt(0).setBackground(glass(selected?0xFF7560B8:0xCC604E91,selected?0xFF32718B:0xCC32718B,50));
