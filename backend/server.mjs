@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_version INTEGER NOT NULL DEFAULT 0,
   avatar_updated_at INTEGER
 );
-CREATE TABLE IF NOT EXISTS devices (
+CREATE TABLE IF NOT EXISTS registered_devices (
   device_id TEXT PRIMARY KEY NOT NULL,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   identity_public_key BLOB NOT NULL,
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS devices (
   last_seen_at INTEGER NOT NULL,
   revoked_at INTEGER
 );
-CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id, revoked_at);
+CREATE INDEX IF NOT EXISTS idx_registered_devices_user ON registered_devices(user_id, revoked_at);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY NOT NULL,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -249,15 +249,17 @@ const server = createServer(async (req, res) => {
       if (!valid) return error(res, "device_registration_signature_invalid", 401);
 
       const fingerprint = createHash("sha256").update(publicKeyBytes).digest("hex");
-      const existing = db.prepare("SELECT user_id,identity_public_key,revoked_at FROM devices WHERE device_id = ?").get(d.deviceId);
+      const existing = db.prepare("SELECT user_id,identity_public_key,revoked_at FROM registered_devices WHERE device_id = ?").get(d.deviceId);
       if (existing) {
+        const storedIdentity = Buffer.from(existing.identity_public_key);
         if (existing.user_id !== me.id || existing.revoked_at ||
-            !timingSafeEqual(Buffer.from(existing.identity_public_key), publicKeyBytes)) {
+            storedIdentity.length !== publicKeyBytes.length ||
+            !timingSafeEqual(storedIdentity, publicKeyBytes)) {
           return error(res, "device_identity_conflict", 409);
         }
-        db.prepare("UPDATE devices SET last_seen_at = ? WHERE device_id = ?").run(now(), d.deviceId);
+        db.prepare("UPDATE registered_devices SET last_seen_at = ? WHERE device_id = ?").run(now(), d.deviceId);
       } else {
-        db.prepare("INSERT INTO devices(device_id,user_id,identity_public_key,identity_fingerprint,created_at,last_seen_at) VALUES(?,?,?,?,?,?)")
+        db.prepare("INSERT INTO registered_devices(device_id,user_id,identity_public_key,identity_fingerprint,created_at,last_seen_at) VALUES(?,?,?,?,?,?)")
           .run(d.deviceId, me.id, publicKeyBytes, fingerprint, now(), now());
       }
       return reply(res, { ok: true, deviceId: d.deviceId, identityFingerprint: fingerprint });
