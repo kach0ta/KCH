@@ -588,7 +588,11 @@ public final class MainActivity extends Activity {
                 for(JSONObject peer:peers){
                     String userId=peer.optString("userId","");
                     List<PreKeyApiClient.DeviceBundle> found=PreKeyApiClient.fetchDeviceBundles(API,conversationId,userId,token);
-                    for(PreKeyApiClient.DeviceBundle bundle:found){bundles.add(bundle);owners.add(peer.optString("username",userId));}
+                    for(PreKeyApiClient.DeviceBundle bundle:found){
+                        if(!bundle.verify(bundle.identityFingerprint,System.currentTimeMillis()/1000L))
+                            throw new GeneralSecurityException("Подпись ключа устройства недействительна.");
+                        bundles.add(bundle);owners.add(peer.optString("username",userId));
+                    }
                 }
                 runOnUiThread(()->{
                     if(!"conversation".equals(currentScreen)||!conversationId.equals(activeConversationId))return;
