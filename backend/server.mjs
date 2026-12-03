@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { randomBytes, randomUUID, createHash, pbkdf2, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomUUID, createHash, pbkdf2, timingSafeEqual, createPublicKey, verify as verifySignature } from "node:crypto";
 import { promisify } from "node:util";
 import Database from "better-sqlite3";
 
@@ -28,6 +28,16 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_version INTEGER NOT NULL DEFAULT 0,
   avatar_updated_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS devices (
+  device_id TEXT PRIMARY KEY NOT NULL,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  identity_public_key BLOB NOT NULL,
+  identity_fingerprint TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_seen_at INTEGER NOT NULL,
+  revoked_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_devices_user ON devices(user_id, revoked_at);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY NOT NULL,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -193,6 +203,65 @@ const server = createServer(async (req, res) => {
 
     const me = currentUser(req);
     if (!me) return error(res, "unauthorized", 401);
+
+    if (req.method === "POST" && path === "/v1/devices/register") {
+      const d = await readJson(req, 8192);
+      if (!d || typeof d.deviceId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(d.deviceId) ||
+          typeof d.identityPublicKey !== "string" || typeof d.signature !== "string") {
+        return error(res, "device_registration_invalid");
+      }
+      const decodeCanonicalBase64 = (value, maxBytes) => {
+        if (!/^[A-Za-z0-9+/]+={0,2}$/.test(value) || value.length > Math.ceil(maxBytes * 4 / 3) + 4) return null;
+        const decoded = Buffer.from(value, "base64");
+        if (!decoded.length || decoded.length > maxBytes || decoded.toString("base64") !== value) return null;
+        return decoded;
+      };
+      const publicKeyBytes = decodeCanonicalBase64(d.identityPublicKey, 1024);
+      const signature = decodeCanonicalBase64(d.signature, 128);
+      if (!publicKeyBytes || !signature || signature.length < 8) return error(res, "device_registration_invalid");
+      let publicKey;
+      try {
+        publicKey = createPublicKey({ key: publicKeyBytes, format: "der", type: "spki" });
+        if (publicKey.asymmetricKeyType !== "ec" ||
+            publicKey.asymmetricKeyDetails?.namedCurve !== "prime256v1") {
+          return error(res, "device_identity_curve_invalid");
+        }
+      } catch {
+        return error(res, "device_identity_key_invalid");
+      }
+
+      const accountBytes = Buffer.from(me.id, "utf8");
+      const deviceBytes = Buffer.from(d.deviceId, "utf8");
+      const int32 = (n) => { const b = Buffer.alloc(4); b.writeInt32BE(n); return b; };
+      const transcript = Buffer.concat([
+        Buffer.from("KCH-DEVICE-REGISTRATION\0", "ascii"),
+        int32(1), int32(accountBytes.length), accountBytes,
+        int32(deviceBytes.length), deviceBytes,
+        int32(publicKeyBytes.length), publicKeyBytes
+      ]);
+      const signedBytes = Buffer.concat([
+        Buffer.from("KCH-DEVICE-IDENTITY-V1\0DEVICE-REGISTRATION-V1\0", "utf8"),
+        transcript
+      ]);
+      let valid = false;
+      try { valid = verifySignature("sha256", signedBytes, publicKey, signature); } catch {}
+      if (!valid) return error(res, "device_registration_signature_invalid", 401);
+
+      const fingerprint = createHash("sha256").update(publicKeyBytes).digest("hex");
+      const existing = db.prepare("SELECT user_id,identity_public_key,revoked_at FROM devices WHERE device_id = ?").get(d.deviceId);
+      if (existing) {
+        if (existing.user_id !== me.id || existing.revoked_at ||
+            !timingSafeEqual(Buffer.from(existing.identity_public_key), publicKeyBytes)) {
+          return error(res, "device_identity_conflict", 409);
+        }
+        db.prepare("UPDATE devices SET last_seen_at = ? WHERE device_id = ?").run(now(), d.deviceId);
+      } else {
+        db.prepare("INSERT INTO devices(device_id,user_id,identity_public_key,identity_fingerprint,created_at,last_seen_at) VALUES(?,?,?,?,?,?)")
+          .run(d.deviceId, me.id, publicKeyBytes, fingerprint, now(), now());
+      }
+      return reply(res, { ok: true, deviceId: d.deviceId, identityFingerprint: fingerprint });
+    }
 
     if (req.method === "GET" && path === "/v1/me") {
       return reply(res, { id: me.id, username: me.username, displayName: me.display_name, avatarCiphertext: me.avatar_ciphertext || "", avatarMime: me.avatar_mime || "", avatarVersion: me.avatar_version || 0, avatarUpdatedAt: me.avatar_updated_at || null });
