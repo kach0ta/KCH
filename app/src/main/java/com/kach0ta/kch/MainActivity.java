@@ -87,6 +87,8 @@ public final class MainActivity extends Activity {
     private ScrollView conversationMessageScroll;
     private boolean conversationSending=false;
     private String conversationSendToken="";
+    private ArrayList<String> queuedConversationChunks;
+    private int queuedConversationChunkIndex=0;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -768,6 +770,28 @@ public final class MainActivity extends Activity {
         return out.toString();
     }
 
+    private ArrayList<String> splitUtf8Messages(String text,int maxBytes) throws GeneralSecurityException {
+        ArrayList<String> chunks=new ArrayList<>();
+        StringBuilder current=new StringBuilder();
+        int bytes=0;
+        for(int offset=0;offset<text.length();){
+            int cp=text.codePointAt(offset);
+            String unit=new String(Character.toChars(cp));
+            int unitBytes=unit.getBytes(StandardCharsets.UTF_8).length;
+            if(bytes+unitBytes>maxBytes && current.length()>0){
+                chunks.add(current.toString());
+                current.setLength(0);
+                bytes=0;
+            }
+            if(unitBytes>maxBytes) throw new GeneralSecurityException("A single character exceeds the message limit");
+            current.append(unit);
+            bytes+=unitBytes;
+            offset+=Character.charCount(cp);
+        }
+        if(current.length()>0) chunks.add(current.toString());
+        return chunks;
+    }
+
     private void sendConversationMessage() {
         if(conversationMessageInput==null||activeConversationId.isEmpty())return;
         if(conversationSending)return;
@@ -777,8 +801,16 @@ public final class MainActivity extends Activity {
         }
         String plain=conversationMessageInput.getText().toString().trim();
         if(plain.isEmpty())return;
-        if(plain.getBytes(StandardCharsets.UTF_8).length>2500){
-            conversationMessageStatus.setText("Пока максимум 2500 байт на сообщение: сервер ограничивает размер зашифрованного пакета.");
+        if(queuedConversationChunks==null && plain.getBytes(StandardCharsets.UTF_8).length>2500){
+            try {
+                queuedConversationChunks=splitUtf8Messages(plain,2500);
+                queuedConversationChunkIndex=0;
+                conversationMessageInput.setText(queuedConversationChunks.get(0));
+                conversationMessageStatus.setText("Длинный текст разделён на "+queuedConversationChunks.size()+" сообщения. Отправляем по порядку…");
+                sendConversationMessage();
+            } catch(Exception splitError) {
+                conversationMessageStatus.setText("Не удалось разделить текст на сообщения.");
+            }
             return;
         }
         final String conversationId=activeConversationId;
@@ -881,12 +913,22 @@ public final class MainActivity extends Activity {
                 editor.commit();
                 runOnUiThread(()->{
                     if(sendToken.equals(conversationSendToken))conversationSending=false;
-                    if(targetInput!=null){
-                        targetInput.setText("");
-                        targetInput.setEnabled(true);
+                    if(targetInput!=null) targetInput.setEnabled(true);
+                    if(queuedConversationChunks!=null &&
+                            queuedConversationChunkIndex+1<queuedConversationChunks.size()){
+                        queuedConversationChunkIndex++;
+                        if(targetInput!=null) targetInput.setText(queuedConversationChunks.get(queuedConversationChunkIndex));
+                        if(targetStatus!=null) targetStatus.setText("Отправлено "+queuedConversationChunkIndex+" из "+queuedConversationChunks.size()+" частей…");
+                        targetInput.post(()->sendConversationMessage());
+                    } else {
+                        if(queuedConversationChunks!=null){
+                            queuedConversationChunks=null;
+                            queuedConversationChunkIndex=0;
+                        }
+                        if(targetInput!=null) targetInput.setText("");
+                        if(targetList!=null&&targetStatus!=null)
+                            loadConversationMessages(conversationId,targetList,targetStatus);
                     }
-                    if(targetList!=null&&targetStatus!=null)
-                        loadConversationMessages(conversationId,targetList,targetStatus);
                 });
             }catch(Exception e){
                 runOnUiThread(()->{
