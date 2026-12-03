@@ -507,7 +507,7 @@ public final class MainActivity extends Activity {
         LinearLayout card=panel();
         add(root,card,8);
         add(card,label("K.C.H. — Kach0ta's Communication Hideout",16,WHITE,true),2);
-        add(card,label("Версия 0.2.0 · Foundation",13,ACID,true),8);
+        add(card,label("Версия "+appVersion()+" · Foundation",13,ACID,true),8);
         add(card,label("В этой версии: профиль и аватар, выход из аккаунта, фиксированный префикс юзернейма, регистрация устройства, локальное хранение подписанных prekey и публикация prekey API.",12,MUTED,false),8);
         add(card,label("Проект продолжает развиваться. Полный обмен E2EE-сессиями и ratchet ещё не завершены.",11,MUTED,false),8);
         Button back=button("НАЗАД К НАСТРОЙКАМ",PANEL2,WHITE);
@@ -520,10 +520,6 @@ public final class MainActivity extends Activity {
         currentScreen="settings";
         base("ПРОВЕРКА УСТРОЙСТВА");
         LinearLayout panel=panel();add(root,panel,8);
-        add(panel,label("Внешний вид",18,WHITE,true),2);
-        add(panel,label("Тёмная тема K.C.H. с мягкими стеклянными элементами.",13,MUTED,false),8);
-        add(panel,label("Уведомления и приватность появятся здесь по мере подключения функций.",12,MUTED,false),14);
-
         add(panel,label("КРИПТОГРАФИЯ УСТРОЙСТВА",10,ACID,true),14);
         add(panel,label("Локальная проверка Android Keystore. Никакие ключи не отправляются на сервер.",11,MUTED,false),5);
         Button identityCheck=button("ПРОВЕРИТЬ КЛЮЧ УСТРОЙСТВА",PANEL2,WHITE);
@@ -983,14 +979,17 @@ public final class MainActivity extends Activity {
         try{((InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(password.getWindowToken(),0);}
         catch(Exception ignored){}
     }
+    private String appVersion(){
+        try{
+            String value=getPackageManager().getPackageInfo(getPackageName(),0).versionName;
+            if(value!=null&&!value.isEmpty())return value;
+        }catch(Exception ignored){}
+        return "unknown";
+    }
+
     private void footer(){
         TextView f=label("K.C.H.  •  FOUNDATION BUILD",9,MUTED,false);f.setGravity(Gravity.CENTER);add(root,f,26);
-        String version="unknown";
-        try {
-            String installed=getPackageManager().getPackageInfo(getPackageName(),0).versionName;
-            if(installed!=null&&!installed.isEmpty())version="v"+installed;
-        } catch(Exception ignored) {}
-        TextView c=label("kach0ta  ·  vo1dka  ·  r3z0n  ·  a1r1s  ·  "+version,8,Color.rgb(102,105,130),false);
+        TextView c=label("kach0ta  ·  vo1dka  ·  r3z0n  ·  a1r1s  ·  v"+appVersion(),8,Color.rgb(102,105,130),false);
         c.setGravity(Gravity.CENTER);c.setAlpha(.65f);add(root,c,8);
     }
     @Override protected void onDestroy(){super.onDestroy();io.shutdown();}
