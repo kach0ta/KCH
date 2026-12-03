@@ -713,10 +713,29 @@ public final class MainActivity extends Activity {
         if(conversationMessageComposer!=null)conversationMessageComposer.setVisibility(messageSelectionMode?View.GONE:View.VISIBLE);
     }
 
+    private void refreshMessageSelectionStyles() {
+        if(conversationMessageList==null)return;
+        for(int i=0;i<conversationMessageList.getChildCount();i++){
+            View child=conversationMessageList.getChildAt(i);
+            if(!(child instanceof LinearLayout))continue;
+            Object data=child.getTag();
+            if(!(data instanceof JSONObject))continue;
+            String id=((JSONObject)data).optString("id","");
+            LinearLayout row=(LinearLayout)child;
+            if(row.getChildCount()==0||!(row.getChildAt(0) instanceof LinearLayout))continue;
+            LinearLayout bubble=(LinearLayout)row.getChildAt(0);
+            boolean own=Boolean.TRUE.equals(bubble.getTag());
+            boolean selected=selectedMessageIds.contains(id);
+            GradientDrawable bg=glass(selected?0xFF485A82:(own?0xDD51417C:0xDD252B43),
+                    selected?0xFF514477:(own?0xCC342E55:0xCC1B2236),18);
+            if(selected)bg.setStroke(dp(2),ACID);
+            bubble.setBackground(bg);
+        }
+    }
+
     private void clearMessageSelection() {
         clearMessageSelectionState();
-        if(conversationMessageList!=null&&conversationMessageStatus!=null)
-            loadConversationMessages(activeConversationId,conversationMessageList,conversationMessageStatus);
+        refreshMessageSelectionStyles();
         updateMessageSelectionUi();
     }
 
@@ -724,9 +743,8 @@ public final class MainActivity extends Activity {
         if(!messageSelectionMode)messageSelectionMode=true;
         if(selectedMessageIds.contains(id))selectedMessageIds.remove(id);else selectedMessageIds.add(id);
         if(selectedMessageIds.isEmpty())messageSelectionMode=false;
+        refreshMessageSelectionStyles();
         updateMessageSelectionUi();
-        if(conversationMessageList!=null&&conversationMessageStatus!=null)
-            loadConversationMessages(activeConversationId,conversationMessageList,conversationMessageStatus);
     }
 
     private void copySelectedMessages() {
@@ -1175,6 +1193,7 @@ public final class MainActivity extends Activity {
                         GradientDrawable bubbleBg=glass(selected?0xFF485A82:(own?0xDD51417C:0xDD252B43),selected?0xFF514477:(own?0xCC342E55:0xCC1B2236),18);
                         if(selected)bubbleBg.setStroke(dp(2),ACID);
                         bubble.setBackground(bubbleBg);
+                        bubble.setTag(Boolean.valueOf(own));
                         LinearLayout.LayoutParams bubbleParams=new LinearLayout.LayoutParams(
                                 (int)(getResources().getDisplayMetrics().widthPixels*.82f),-2);
                         row.addView(bubble,bubbleParams);
@@ -1416,6 +1435,8 @@ public final class MainActivity extends Activity {
         });
         settingsItem(panel,"ПРОВЕРКА","Ключ устройства, подписи и локальное хранение",this::showChecks);
         settingsItem(panel,"ТЕМЫ И ЯЗЫКИ","Оформление и язык приложения",this::showAppearance);
+        settingsItem(panel,"ЗВОНКИ","Аудио и видео",()->showCallPreparation(false));
+        settingsItem(panel,"ПЛАГИНЫ","Управление расширениями K.C.H.",this::showPluginsInfo);
         settingsItem(panel,"УВЕДОМЛЕНИЯ","Настройки оповещений",()->showSettingsInfo(
                 "УВЕДОМЛЕНИЯ","Раздел подготовлен. Управление уведомлениями добавим вместе с поддержкой уведомлений на сервере."));
         settingsItem(panel,"ПРИВАТНОСТЬ","Сессии и параметры конфиденциальности",()->showSettingsInfo(
@@ -1442,6 +1463,20 @@ public final class MainActivity extends Activity {
         item.setOnClickListener(v->action.run());
         item.setFocusable(true);
         item.setClickable(true);
+    }
+
+    private void showPluginsInfo() {
+        currentScreen="settings";
+        settingsSubpage=true;
+        base(tx("ПЛАГИНЫ","PLUGINS"));
+        LinearLayout card=panel();add(root,card,8);
+        add(card,label(tx("РАСШИРЕНИЯ K.C.H.","K.C.H. EXTENSIONS"),10,ACID,true),3);
+        add(card,label(tx("Менеджер плагинов","Plugin manager"),20,WHITE,true),7);
+        add(card,label(tx("Система загрузки находится в разработке. Плагины будут устанавливаться отдельными пакетами с проверкой подписи, явным списком разрешений и изоляцией от ключей E2EE. Неподписанный исполняемый код запускаться не будет.","Plugin loading is under development. Extensions will use separate packages, signature verification, explicit permissions and isolation from E2EE keys. Unsigned executable code will not be run."),12,MUTED,false),10);
+        add(card,label(tx("Пока установленных плагинов нет.","No plugins installed yet."),12,CYAN,false),8);
+        Button back=button(tx("НАЗАД К НАСТРОЙКАМ","BACK TO SETTINGS"),PANEL2,WHITE);
+        add(card,back,12);back.setOnClickListener(v->showSettings());
+        footer();
     }
 
     private void showAppearance() {
