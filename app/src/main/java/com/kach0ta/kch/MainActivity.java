@@ -1035,12 +1035,21 @@ public final class MainActivity extends Activity {
                     list.removeAllViews();
                     for(JSONObject item:visible){
                         boolean own=myId.equals(item.optString("senderUserId",""));
-                        LinearLayout bubble=panel();
+                        LinearLayout row=new LinearLayout(this);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        row.setGravity(own?Gravity.RIGHT:Gravity.LEFT);
+                        add(list,row,5);
+                        LinearLayout bubble=new LinearLayout(this);
+                        bubble.setOrientation(LinearLayout.VERTICAL);
                         bubble.setPadding(dp(12),dp(9),dp(12),dp(9));
-                        add(list,bubble,6);
+                        bubble.setBackground(glass(own?0xDD51417C:0xDD252B43,own?0xCC342E55:0xCC1B2236,17));
+                        LinearLayout.LayoutParams bubbleParams=new LinearLayout.LayoutParams(
+                                (int)(getResources().getDisplayMetrics().widthPixels*.80f),-2);
+                        row.addView(bubble,bubbleParams);
                         add(bubble,label(own?"Ты":"Собеседник",10,own?ACID:CYAN,true),0);
-                        TextView text=label(item.optString("text",""),13,WHITE,false);
+                        TextView text=label(item.optString("text",""),14,WHITE,false);
                         text.setTextIsSelectable(true);
+                        text.setLineSpacing(dp(2),1f);
                         add(bubble,text,4);
                     }
                     statusLine.setText("Сообщений: "+visible.size()+
