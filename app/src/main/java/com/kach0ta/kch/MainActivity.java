@@ -597,7 +597,7 @@ public final class MainActivity extends Activity {
                         bundles.add(bundle);owners.add(peer.optString("username",userId));
                     }
                 }
-                shareAvatarKeyWithDevices(myId,conversationId,bundles,token);
+                try{shareAvatarKeyWithDevices(myId,conversationId,bundles,token);}catch(Exception ignored){}
                 HashMap<String,Bitmap> peerAvatars=new HashMap<>();
                 for(JSONObject peer:peers){
                     String peerId=peer.optString("userId","");
