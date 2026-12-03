@@ -1,5 +1,7 @@
 # K.C.H. — Kach0ta's Communication Hideout
 
+**Android version:** `0.3.0` (`versionCode 3`). This version follows the third distinct APK build cycle confirmed in the available project history. The app footer and About screen read the version directly from the Android manifest.
+
 Android-first private messenger project.
 
 **Current state:** the Android app is an early native interface shell. The current screen is in Russian and lists the planned personal spaces. The developers are credited in the app: kach0ta, vo1dka, r3z0n, and a1r1s. The existing footer signature is intentionally kept unchanged.
