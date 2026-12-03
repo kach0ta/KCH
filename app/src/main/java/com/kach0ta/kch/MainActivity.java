@@ -618,6 +618,11 @@ public final class MainActivity extends Activity {
         messageSelectionMode=false;selectedMessageIds.clear();
         currentScreen="conversation";
         base("");
+        ScrollView outerScroll=(ScrollView)root.getParent();
+        FrameLayout screenFrame=(FrameLayout)outerScroll.getParent();
+        outerScroll.removeView(root);
+        screenFrame.removeView(outerScroll);
+        screenFrame.addView(root,new FrameLayout.LayoutParams(-1,-1));
         LinearLayout top=new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
