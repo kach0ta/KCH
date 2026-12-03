@@ -144,7 +144,10 @@ public final class MainActivity extends Activity {
     }
 
     private boolean isUnauthorized(Exception e) {
-        return message(e).toLowerCase(java.util.Locale.US).contains("unauthorized");
+        String value=e==null||e.getMessage()==null?"":e.getMessage().toLowerCase(java.util.Locale.US);
+        return value.contains("unauthorized")||value.contains("session_expired")||
+                value.contains("session_expired")||value.contains("token_expired")||
+                value.contains("invalid_session");
     }
 
     private void handleSessionFailure(Exception e) {
@@ -706,7 +709,7 @@ public final class MainActivity extends Activity {
                     prefs.edit().putString("avatar_key."+accountId,sealedKey).commit();
                     myProfile=updated;
                     runOnUiThread(this::showAccount);
-                }catch(Exception e){runOnUiThread(()->android.widget.Toast.makeText(this,message(e),android.widget.Toast.LENGTH_LONG).show());}
+                 }catch(Exception e){runOnUiThread(()->handleSessionFailure(e));}
             });
         }
     }
@@ -768,6 +771,11 @@ public final class MainActivity extends Activity {
         StringBuilder text=new StringBuilder();
         try(BufferedReader r=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8))){String line;while((line=r.readLine())!=null)text.append(line);}
         c.disconnect();JSONObject out=new JSONObject(text.toString());
+        if(code==401 && token!=null) {
+            prefs.edit().remove("token_enc").remove("token").apply();
+            runOnUiThread(()->showRegistration());
+            throw new Exception("session_expired");
+        }
         if(code<200||code>=300)throw new Exception(out.optString("error","HTTP "+code));
         return out;
     }
@@ -789,7 +797,7 @@ public final class MainActivity extends Activity {
         if(m.contains("username_taken"))return "Этот ник уже занят.";
         if(m.contains("avatar_too_large"))return "Фото больше 5 МБ. Выбери файл поменьше.";
         if(m.contains("invalid_credentials"))return "Неверный ник или пароль.";
-        if(m.contains("unauthorized"))return "Сессия завершилась. Войди снова.";
+        if(m.contains("unauthorized")||m.contains("session_expired")||m.contains("token_expired")||m.contains("invalid_session"))return "Сессия завершилась. Войди снова.";
         if(m.contains("server_sleeping")||m.contains("http 502")||m.contains("http 503")||m.contains("http 504")||m.contains("sockettimeoutexception")||m.contains("read timed out"))return "Сервер уснул. Подождите около 10 секунд и перейдите.";
         if(m.contains("timeout")||m.contains("failed to connect")||m.contains("Unable to resolve host"))return "Нет соединения с сервером. Проверь интернет.";
         if(m.contains("username_too_short"))return "Ник слишком короткий.";
