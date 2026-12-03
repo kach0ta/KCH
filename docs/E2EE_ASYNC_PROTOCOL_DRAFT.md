@@ -122,10 +122,12 @@ Before a live handshake is implemented, a complete protocol specification must d
 
 A custom protocol is not equivalent to Signal merely because it uses ECDH, HKDF and AES-GCM. The design must receive independent cryptographic review before release. If that review cannot be obtained, do not ship the custom protocol for sensitive communications.
 
-## 8. Current status
+## 8. Current implementation status
 
-Implemented prototypes: device identity, signed-prekey bundle verification, local encrypted signed-prekey persistence and low-level cryptographic primitives.
+The `feature/e2ee-foundation` branch now contains authenticated device registration, signed and one-time prekey publication, atomic idempotent one-time-prekey claims, manual device fingerprint pinning, and direct-message encryption/decryption using recipient-specific P-256 ECDH/HKDF-SHA-256/AES-256-GCM envelopes with sender-device signatures. Decrypted message text is cached locally under Android Keystore encryption; one-time prekeys are retired after successful decryption. Message submission has a persisted client ID for retry deduplication.
 
-Not implemented: device registration, server prekey publication/claim endpoints, one-time prekeys, asynchronous handshake, message ratchet, encrypted message integration, trusted identity UI, and offline queue delivery guarantees.
+Avatar images are encrypted with random content keys. The key is wrapped to each pinned recipient device using its signed prekey and stored server-side as an opaque envelope. The recipient decrypts the key locally and then decrypts the avatar.
 
-K.C.H. is not currently an end-to-end encrypted messenger. This draft does not change that status.
+This implementation is still **not a reviewed Signal-compatible protocol**. It does not implement X3DH, Double Ratchet, post-compromise security, comprehensive replay/out-of-order protection, or group sender keys. Only 1:1 messaging is enabled; groups, channels, files and other attachments remain outside the encrypted messaging implementation. Avatar sharing uses signed prekeys rather than one-time prekeys. The on-device envelope self-test has been added but still requires execution on a built APK, and two-account/device integration testing has not yet been completed.
+
+The backend changes in this branch have not been deployed to the configured Netrun production branch. Do not treat the implementation as audited or production-ready.
