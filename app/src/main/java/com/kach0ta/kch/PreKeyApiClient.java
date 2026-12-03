@@ -27,8 +27,8 @@ import java.util.List;
  * This class does not establish a messaging session or implement a ratchet.
  */
 public final class PreKeyApiClient {
-    private static final int CONNECT_TIMEOUT_MS = 12000;
-    private static final int READ_TIMEOUT_MS = 12000;
+    private static final int CONNECT_TIMEOUT_MS = 5000;
+    private static final int READ_TIMEOUT_MS = 5000;
     private static final int MAX_RESPONSE_BYTES = 256 * 1024;
 
     private PreKeyApiClient() {}
