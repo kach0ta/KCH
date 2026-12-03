@@ -1,10 +1,7 @@
 package com.kach0ta.kch;
 
-import android.util.Base64;
-
 import org.json.JSONObject;
 
-import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyPair;
 
