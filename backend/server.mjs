@@ -754,7 +754,18 @@ const server = createServer(async (req, res) => {
 
     if (req.method === "GET" && path === "/v1/conversations") {
       const rows = db.prepare(`
-        SELECT c.id,c.kind,c.title,c.created_at,m.role
+        SELECT c.id,c.kind,
+          CASE
+            WHEN c.kind = 'direct' AND
+              (SELECT COUNT(*) FROM conversation_members x WHERE x.conversation_id = c.id) = 1
+              THEN 'Старое Избранное'
+            WHEN c.kind = 'direct' THEN
+              (SELECT '@' || u.username FROM conversation_members x
+               JOIN users u ON u.id = x.user_id
+               WHERE x.conversation_id = c.id AND x.user_id <> m.user_id LIMIT 1)
+            ELSE c.title
+          END AS title,
+          c.created_at,m.role
         FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id
         WHERE m.user_id = ? ORDER BY c.created_at DESC
       `).all(me.id);
