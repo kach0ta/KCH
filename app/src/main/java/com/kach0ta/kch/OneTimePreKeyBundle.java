@@ -54,7 +54,7 @@ public final class OneTimePreKeyBundle {
                                                        String keyId, byte[] encodedPublicKey,
                                                        byte[] signature)
             throws GeneralSecurityException {
-        byte[] transcript = canonicalPayload(accountId, deviceId, keyId, encodedPublicKey);
+        canonicalPayload(accountId, deviceId, keyId, encodedPublicKey);
         if (signature == null || signature.length == 0 || signature.length > MAX_SIGNATURE_BYTES) {
             throw new GeneralSecurityException("Invalid untrusted one-time prekey signature");
         }
