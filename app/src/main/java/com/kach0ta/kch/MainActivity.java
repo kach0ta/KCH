@@ -392,6 +392,7 @@ public final class MainActivity extends Activity {
             add(content,label("ПОСЛЕДНИЕ ДИАЛОГИ",10,MUTED,true),0);
             if(chatSelectionMode) addSelectionToolbar();
             else add(content,label("Удерживай чат, чтобы выбрать несколько диалогов.",10,MUTED,false),4);
+            addRestoreHiddenChats();
             addFavoritesChatCard();
             if(cachedChats.length()==0){emptyState("Пока тихо","Создай диалог, и он появится здесь.");return;}
             ArrayList<JSONObject> ordered=new ArrayList<>();
@@ -446,8 +447,14 @@ public final class MainActivity extends Activity {
         add(details,label(kind+"  ·  "+role,10,MUTED,false),4);
         boolean pinned=prefs.getStringSet("pinned_chats",new HashSet<>()).contains(id);
         boolean selected=selectedChats.contains(id);
-        TextView arrow=label(selected?"✓":(pinned?"⌖":"›"),22,selected?ACID:CYAN,false);card.addView(arrow);
-        if(selected) card.setBackground(glass(0xDD35415D,0xDD3B345C,22));
+        TextView arrow=label(selected?"✓":(pinned?"⌖":"›"),selected?25:22,selected?ACID:CYAN,true);card.addView(arrow);
+        if(selected) {
+            GradientDrawable chosen=glass(0xFF485A82,0xFF514477,22);
+            chosen.setStroke(dp(2),ACID);
+            card.setBackground(chosen);
+            card.setElevation(dp(5));
+            avatar.setBackground(glass(0xFF7560B8,0xFF32718B,50));
+        }
         card.setOnLongClickListener(v->{if(!chatSelectionMode){chatSelectionMode=true;selectedChats.clear();}toggleChatSelection(id);return true;});
         card.setOnClickListener(v->{if(chatSelectionMode)toggleChatSelection(id);else showStatus("Открытие переписки подключим следующим этапом.");});
     }
@@ -461,8 +468,62 @@ public final class MainActivity extends Activity {
         Button remove=button("УДАЛИТЬ",0xFF6B344A,WHITE);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(44),1);rp.leftMargin=dp(6);actions.addView(remove,rp);
         Button cancel=button("ОТМЕНА",PANEL2,MUTED);add(bar,cancel,6);
         pin.setOnClickListener(v->{Set<String> saved=new HashSet<>(prefs.getStringSet("pinned_chats",new HashSet<>()));saved.addAll(selectedChats);prefs.edit().putStringSet("pinned_chats",saved).apply();clearChatSelection();});
-        remove.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Удалить чаты?").setMessage("Диалоги будут скрыты из списка на этом устройстве. Серверная история пока не удаляется.").setNegativeButton("ОТМЕНА",(d,w)->{}).setPositiveButton("УДАЛИТЬ ИЗ СПИСКА",(d,w)->{Set<String> hidden=new HashSet<>(prefs.getStringSet("hidden_chats",new HashSet<>()));hidden.addAll(selectedChats);prefs.edit().putStringSet("hidden_chats",hidden).apply();clearChatSelection();}).show());
+        remove.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Удалить чаты?").setMessage("Чаты будут удалены из твоего списка на сервере. В группах остальные участники сохранят переписку. Если ты последний участник, сервер удалит чат и его сообщения полностью.").setNegativeButton("ОТМЕНА",(d,w)->{}).setPositiveButton("УДАЛИТЬ",(d,w)->deleteSelectedChats()).show());
         cancel.setOnClickListener(v->clearChatSelection());
+    }
+
+    private void addRestoreHiddenChats() {
+        Set<String> hidden=new HashSet<>(prefs.getStringSet("hidden_chats",new HashSet<>()));
+        Set<String> available=new HashSet<>();
+        for(int i=0;i<cachedChats.length();i++){
+            JSONObject chat=cachedChats.optJSONObject(i);
+            if(chat!=null){String id=chat.optString("id","");if(!id.isEmpty()&&hidden.contains(id))available.add(id);}
+        }
+        if(available.isEmpty()) return;
+        Button restore=button("ВОССТАНОВИТЬ УДАЛЁННЫЕ ЛОКАЛЬНО · "+available.size(),0xFF35415D,ACID);
+        add(content,restore,8);
+        restore.setOnClickListener(v->{
+            Set<String> next=new HashSet<>(prefs.getStringSet("hidden_chats",new HashSet<>()));
+            next.removeAll(available);
+            prefs.edit().putStringSet("hidden_chats",next).apply();
+            renderHome();
+        });
+    }
+
+    private void deleteSelectedChats() {
+        if(selectedChats.isEmpty()) return;
+        final Set<String> deleting=new HashSet<>(selectedChats);
+        showStatus("Удаляем выбранные чаты на сервере…");
+        io.execute(()->{
+            ArrayList<String> failed=new ArrayList<>();
+            String token=sessionToken();
+            for(String id:deleting){
+                try{request("DELETE","/v1/conversations/"+id,null,token);}
+                catch(Exception e){failed.add(id);}
+            }
+            runOnUiThread(()->{
+                if(!failed.isEmpty()){
+                    chatsLoaded=false;
+                    selectedChats.clear();chatSelectionMode=false;
+                    android.widget.Toast.makeText(this,"Не удалось удалить "+failed.size()+" чат(а). Список будет обновлён.",android.widget.Toast.LENGTH_LONG).show();
+                    loadChats();
+                    return;
+                }
+                JSONArray remaining=new JSONArray();
+                for(int i=0;i<cachedChats.length();i++){
+                    JSONObject chat=cachedChats.optJSONObject(i);
+                    if(chat!=null&&!deleting.contains(chat.optString("id","")))remaining.put(chat);
+                }
+                cachedChats=remaining;
+                Set<String> pinned=new HashSet<>(prefs.getStringSet("pinned_chats",new HashSet<>()));
+                Set<String> hidden=new HashSet<>(prefs.getStringSet("hidden_chats",new HashSet<>()));
+                pinned.removeAll(deleting);hidden.removeAll(deleting);
+                prefs.edit().putStringSet("pinned_chats",pinned).putStringSet("hidden_chats",hidden).apply();
+                selectedChats.clear();chatSelectionMode=false;chatsLoaded=true;
+                renderHome();
+                android.widget.Toast.makeText(this,"Чаты удалены с сервера из твоего списка.",android.widget.Toast.LENGTH_SHORT).show();
+            });
+        });
     }
 
     private void emptyState(String title,String subtitle) {
