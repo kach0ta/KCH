@@ -84,6 +84,7 @@ public final class MainActivity extends Activity {
     private String activeConversationTitle="";
     private String activeConversationKind="";
     private LinearLayout selfMessageList;
+    private ScrollView selfMessageScroll;
     private EditText selfMessageInput;
     private TextView selfChatStatus;
     private boolean selfMessagesLoading=false;
@@ -1318,20 +1319,67 @@ public final class MainActivity extends Activity {
         if(id==null||id.isEmpty()){showStatus("Не удалось открыть Избранное.");return;}
         activeSelfConversationId=id;
         currentScreen="self_chat";
-        base("ИЗБРАННОЕ");
-        LinearLayout card=panel();add(root,card,8);
-        add(card,label("Твои заметки",21,WHITE,true),2);
-        add(card,label("Сообщения шифруются на этом устройстве перед отправкой. Сервер хранит только зашифрованный текст. Ключ привязан к Android Keystore этого устройства.",11,MUTED,false),7);
-        Button refresh=button("ОБНОВИТЬ СООБЩЕНИЯ",PANEL2,CYAN);add(card,refresh,12);
-        selfChatStatus=label("Загружаем историю…",11,MUTED,false);add(card,selfChatStatus,8);
-        selfMessageList=new LinearLayout(this);selfMessageList.setOrientation(LinearLayout.VERTICAL);add(card,selfMessageList,4);
-        LinearLayout composer=new LinearLayout(this);composer.setOrientation(LinearLayout.HORIZONTAL);composer.setGravity(Gravity.CENTER_VERTICAL);add(card,composer,12);
-        selfMessageInput=field("Сообщение…",false);composer.addView(selfMessageInput,new LinearLayout.LayoutParams(0,dp(50),1));
-        Button send=button("➤",PURPLE,WHITE);LinearLayout.LayoutParams sendParams=new LinearLayout.LayoutParams(dp(58),dp(50));sendParams.leftMargin=dp(7);composer.addView(send,sendParams);
+        base("");
+        LinearLayout top=new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        add(root,top,3);
+        Button back=button("‹",PANEL2,WHITE);
+        top.addView(back,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        back.setOnClickListener(v->{activeSelfConversationId="";selfMessageList=null;selfMessageScroll=null;selfMessageInput=null;selfChatStatus=null;renderHome();});
+        LinearLayout titleColumn=new LinearLayout(this);
+        titleColumn.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams titleParams=new LinearLayout.LayoutParams(0,-2,1);
+        titleParams.leftMargin=dp(10);
+        top.addView(titleColumn,titleParams);
+        titleColumn.addView(label("Избранное",18,WHITE,true));
+        add(titleColumn,label("Личное пространство · только ты",10,MUTED,false),2);
+        Button refresh=button("↻",PANEL2,CYAN);
+        LinearLayout.LayoutParams refreshParams=new LinearLayout.LayoutParams(dp(44),dp(44));
+        refreshParams.leftMargin=dp(5);
+        top.addView(refresh,refreshParams);
         refresh.setOnClickListener(v->loadSelfMessages());
+
+        LinearLayout info=panel();
+        info.setOrientation(LinearLayout.HORIZONTAL);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        info.setPadding(dp(12),dp(9),dp(12),dp(9));
+        add(root,info,7);
+        TextView bookmark=label("▣",18,ACID,true);
+        info.addView(bookmark,new LinearLayout.LayoutParams(dp(30),dp(30)));
+        LinearLayout infoText=new LinearLayout(this);
+        infoText.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams infoParams=new LinearLayout.LayoutParams(0,-2,1);
+        infoParams.leftMargin=dp(8);
+        info.addView(infoText,infoParams);
+        infoText.addView(label("Сохраняй сюда важное",12,WHITE,true));
+        add(infoText,label("Заметки и файлы доступны только в твоём аккаунте.",10,MUTED,false),2);
+
+        selfChatStatus=label("Загружаем сохранённые сообщения…",10,MUTED,false);
+        selfChatStatus.setGravity(Gravity.CENTER);
+        add(root,selfChatStatus,5);
+        selfMessageScroll=new ScrollView(this);
+        selfMessageScroll.setFillViewport(true);
+        selfMessageList=new LinearLayout(this);
+        selfMessageList.setOrientation(LinearLayout.VERTICAL);
+        selfMessageList.setPadding(dp(3),dp(6),dp(3),dp(8));
+        selfMessageScroll.addView(selfMessageList,new ScrollView.LayoutParams(-1,-2));
+        root.addView(selfMessageScroll,new LinearLayout.LayoutParams(-1,0,1));
+
+        LinearLayout composer=new LinearLayout(this);
+        composer.setOrientation(LinearLayout.HORIZONTAL);
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+        composer.setPadding(dp(7),dp(6),dp(7),dp(6));
+        composer.setBackground(glass(0xDD242942,0xCC302B52,22));
+        add(root,composer,7);
+        selfMessageInput=field("Сообщение",false);
+        composer.addView(selfMessageInput,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button send=button("➤",PURPLE,WHITE);
+        LinearLayout.LayoutParams sendParams=new LinearLayout.LayoutParams(dp(52),dp(48));
+        sendParams.leftMargin=dp(6);
+        composer.addView(send,sendParams);
         send.setOnClickListener(v->sendSelfMessage());
         selfMessageInput.setOnEditorActionListener((v,action,event)->{sendSelfMessage();return true;});
-        Button back=button("НАЗАД К ЧАТАМ",PANEL2,WHITE);add(card,back,14);back.setOnClickListener(v->{activeSelfConversationId="";renderHome();});
         footer();
         loadSelfMessages();
     }
@@ -1374,14 +1422,36 @@ public final class MainActivity extends Activity {
             String plain;
             try { plain=Aes256Gcm.decrypt(encoded,selfMessageAad(activeSelfConversationId)); }
             catch(Exception e) { plain="Не удалось расшифровать сообщение на этом устройстве."; }
-            LinearLayout bubble=panel();
-            bubble.setPadding(dp(12),dp(10),dp(12),dp(10));
-            bubble.setBackground(glass(0xCC343052,0xCC252A43,16));
-            add(selfMessageList,bubble,7);
+            LinearLayout row=new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+            add(selfMessageList,row,4);
+            LinearLayout bubble=new LinearLayout(this);
+            bubble.setOrientation(LinearLayout.VERTICAL);
+            bubble.setPadding(dp(13),dp(9),dp(13),dp(7));
+            bubble.setBackground(glass(0xDD51417C,0xCC342E55,18));
+            LinearLayout.LayoutParams bubbleParams=new LinearLayout.LayoutParams(-2,-2);
+            bubbleParams.width=Math.min(getResources().getDisplayMetrics().widthPixels-dp(82),dp(310));
+            row.addView(bubble,bubbleParams);
             add(bubble,label(plain,14,WHITE,false),0);
+            long created=item.optLong("created_at",item.optLong("createdAt",0));
+            String time=created>0?new java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(created<1000000000000L?created*1000L:created)):"";
+            TextView meta=label(time,9,0xFFBDB0E7,false);
+            meta.setGravity(Gravity.RIGHT);
+            add(bubble,meta,3);
             shown++;
         }
-        if(selfChatStatus!=null)selfChatStatus.setText(shown==0?"Пока нет заметок. Напиши первое сообщение.":"Заметок: "+shown+" · зашифрованы на этом устройстве");
+        if(shown==0) {
+            LinearLayout empty=new LinearLayout(this);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(24),dp(30),dp(24),dp(30));
+            add(selfMessageList,empty,20);
+            add(empty,label("Избранное",18,WHITE,true),0);
+            add(empty,label("Пересылай сюда сообщения и сохраняй заметки. Они останутся в твоём личном пространстве.",12,MUTED,false),6);
+            if(selfChatStatus!=null)selfChatStatus.setText("");
+        } else if(selfChatStatus!=null) selfChatStatus.setText("");
+        if(selfMessageScroll!=null)selfMessageScroll.post(()->selfMessageScroll.fullScroll(View.FOCUS_DOWN));
     }
 
     private void sendSelfMessage() {
