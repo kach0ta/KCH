@@ -641,7 +641,10 @@ public final class MainActivity extends Activity {
                         bundles.add(bundle);owners.add(peer.optString("username",userId));
                     }
                 }
-                try{shareAvatarKeyWithDevices(myId,conversationId,bundles,token);}catch(Exception ignored){}
+                String avatarSyncError="";
+                try{shareAvatarKeyWithDevices(myId,conversationId,bundles,token);}
+                catch(Exception avatarError){avatarSyncError=message(avatarError);}
+                final String avatarSyncNotice=avatarSyncError;
                 HashMap<String,Bitmap> peerAvatars=new HashMap<>();
                 for(JSONObject peer:peers){
                     String peerId=peer.optString("userId","");
@@ -699,7 +702,8 @@ public final class MainActivity extends Activity {
                                     }).show());
                         }
                     }
-                    statusLine.setText("Устройств: "+bundles.size()+" · подтверждено: "+trusted);
+                    statusLine.setText("Устройств: "+bundles.size()+" · подтверждено: "+trusted+
+                            (avatarSyncNotice.isEmpty()?"":" · ключ аватара не отправлен: "+avatarSyncNotice));
                 });
             }catch(Exception e){
                 runOnUiThread(()->{
