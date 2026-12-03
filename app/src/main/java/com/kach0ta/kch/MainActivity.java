@@ -146,7 +146,7 @@ public final class MainActivity extends Activity {
     private boolean isUnauthorized(Exception e) {
         String value=e==null||e.getMessage()==null?"":e.getMessage().toLowerCase(java.util.Locale.US);
         return value.contains("unauthorized")||value.contains("session_expired")||
-                value.contains("session_expired")||value.contains("token_expired")||
+                value.contains("token_expired")||
                 value.contains("invalid_session");
     }
 
