@@ -188,7 +188,9 @@ public final class MainActivity extends Activity {
                     JSONObject account=request("GET","/v1/me",null,authToken);
                     String accountId=account.optString("id","");
                     if(!accountId.isEmpty()) registerDeviceBestEffort(accountId,authToken);
-                } catch(Exception ignored) {}
+                } catch(Exception accountError) {
+                    if(isServerSleeping(accountError)) throw accountError;
+                }
                 JSONObject data=request("GET","/v1/conversations",null,authToken);
                 JSONArray chats=data.optJSONArray("conversations");
                 runOnUiThread(()->{cachedChats=chats==null?new JSONArray():chats;renderHome();});
