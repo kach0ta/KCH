@@ -199,6 +199,22 @@ public final class LocalOneTimePreKeyStore {
         return countRecords(preferences(context));
     }
 
+    public static synchronized int countForDevice(Context context, String accountId, String deviceId) {
+        if (context == null || accountId == null || deviceId == null) return 0;
+        SharedPreferences prefs=preferences(context);
+        int count=0;
+        for(String fullKey:prefs.getAll().keySet()) {
+            if(!fullKey.startsWith(PREFIX)||!fullKey.endsWith(".status")) continue;
+            String keyId=fullKey.substring(PREFIX.length(),fullKey.length()-".status".length());
+            String base=PREFIX+keyId+".";
+            String status=prefs.getString(fullKey,null);
+            if(accountId.equals(prefs.getString(base+"account",null)) &&
+                    deviceId.equals(prefs.getString(base+"device",null)) &&
+                    !STATUS_CONSUMED.equals(status)) count++;
+        }
+        return count;
+    }
+
     /** Returns locally retained, unconsumed keys for safe publication/retry. */
     public static synchronized List<StoredOneTimePreKey> listForPublication(
             Context context, String accountId, String deviceId)
@@ -211,6 +227,9 @@ public final class LocalOneTimePreKeyStore {
             String keyId = fullKey.substring(PREFIX.length(),
                     fullKey.length() - ".status".length());
             String status = prefs.getString(fullKey, null);
+            String base = PREFIX + keyId + ".";
+            if (!accountId.equals(prefs.getString(base + "account", null)) ||
+                    !deviceId.equals(prefs.getString(base + "device", null))) continue;
             if (STATUS_LOCAL_ONLY.equals(status) || STATUS_PUBLISHED.equals(status)) {
                 result.add(load(context, accountId, deviceId, keyId));
             }
