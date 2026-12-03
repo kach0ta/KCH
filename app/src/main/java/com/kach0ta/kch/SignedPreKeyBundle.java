@@ -53,6 +53,27 @@ public final class SignedPreKeyBundle {
                 expiresAtEpochSeconds, encoded, signed);
     }
 
+    /**
+     * Parses server-supplied metadata without trusting its identity signature.
+     * The returned object MUST pass verify() with a separately trusted identity key
+     * before it is used in any key agreement.
+     */
+    public static SignedPreKeyBundle restoreUntrusted(String accountId, String deviceId,
+                                                      String keyId, long expiresAtEpochSeconds,
+                                                      byte[] encodedPublicKey, byte[] signature)
+            throws GeneralSecurityException {
+        validateFields(accountId, deviceId, keyId, expiresAtEpochSeconds);
+        if (encodedPublicKey == null || encodedPublicKey.length == 0 ||
+                encodedPublicKey.length > MAX_PUBLIC_KEY_BYTES ||
+                signature == null || signature.length == 0 ||
+                signature.length > MAX_SIGNATURE_BYTES) {
+            throw new GeneralSecurityException("Invalid untrusted signed prekey");
+        }
+        CryptoPrimitives.decodePublicKey(encodedPublicKey);
+        return new SignedPreKeyBundle(accountId, deviceId, keyId,
+                expiresAtEpochSeconds, encodedPublicKey, signature);
+    }
+
     /** Restores the exact persisted signature without re-signing the same key. */
     public static SignedPreKeyBundle restore(String accountId, String deviceId,
                                              String keyId, long expiresAtEpochSeconds,
