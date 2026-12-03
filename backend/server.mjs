@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS prekey_claims (
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
   target_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   target_device_id TEXT NOT NULL REFERENCES registered_devices(device_id) ON DELETE CASCADE,
+  signed_key_id TEXT NOT NULL,
   one_time_key_id TEXT,
   created_at INTEGER NOT NULL
 );
@@ -471,8 +472,8 @@ const server = createServer(async (req, res) => {
             ? db.prepare("SELECT key_id,public_key,signature FROM one_time_prekeys WHERE device_id=? AND key_id=? AND status='claimed'")
                 .get(d.targetDeviceId, previous.one_time_key_id)
             : null;
-          const signed = db.prepare("SELECT key_id,public_key,signature,expires_at FROM signed_prekeys WHERE device_id=? AND is_current=1 AND expires_at>?")
-            .get(d.targetDeviceId, now());
+          const signed = db.prepare("SELECT key_id,public_key,signature,expires_at FROM signed_prekeys WHERE device_id=? AND key_id=?")
+            .get(d.targetDeviceId, previous.signed_key_id);
           return { replay: true, signed, oneTime: priorKey || null };
         }
         const signed = db.prepare("SELECT key_id,public_key,signature,expires_at FROM signed_prekeys WHERE device_id=? AND is_current=1 AND expires_at>?")
@@ -485,8 +486,8 @@ const server = createServer(async (req, res) => {
             .run(now(), d.targetDeviceId, oneTime.key_id);
           if (changed.changes!==1) throw new Error("prekey_claim_race");
         }
-        db.prepare("INSERT INTO prekey_claims(request_id,claimant_user_id,claimant_device_id,conversation_id,target_user_id,target_device_id,one_time_key_id,created_at) VALUES(?,?,?,?,?,?,?,?)")
-          .run(d.requestId,me.id,d.claimantDeviceId,conversationId,d.targetUserId,d.targetDeviceId,oneTime?.key_id||null,now());
+        db.prepare("INSERT INTO prekey_claims(request_id,claimant_user_id,claimant_device_id,conversation_id,target_user_id,target_device_id,signed_key_id,one_time_key_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+          .run(d.requestId,me.id,d.claimantDeviceId,conversationId,d.targetUserId,d.targetDeviceId,signed.key_id,oneTime?.key_id||null,now());
         return { signed, oneTime: oneTime || null };
       });
       let result;
