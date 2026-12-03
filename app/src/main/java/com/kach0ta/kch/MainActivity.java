@@ -42,6 +42,7 @@ import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.security.MessageDigest;
 import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -80,6 +81,10 @@ public final class MainActivity extends Activity {
     private EditText selfMessageInput;
     private TextView selfChatStatus;
     private boolean selfMessagesLoading=false;
+    private LinearLayout conversationMessageList;
+    private EditText conversationMessageInput;
+    private TextView conversationMessageStatus;
+    private ScrollView conversationMessageScroll;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -560,15 +565,46 @@ public final class MainActivity extends Activity {
         base("ЗАЩИЩЁННЫЙ ДИАЛОГ");
         LinearLayout card=panel();add(root,card,8);
         add(card,label(title,20,WHITE,true),2);
-        add(card,label("Сначала сверяем ключи устройств участников. Отпечаток нужно сравнить с человеком лично или по другому доверенному каналу.",12,MUTED,false),8);
+        add(card,label("Отправка доступна после ручной проверки отпечатка устройства. Сервер хранит только зашифрованные конверты.",12,MUTED,false),8);
         TextView statusLine=label("Получаем участников и ключи…",11,CYAN,false);add(card,statusLine,10);
         LinearLayout devices=new LinearLayout(this);devices.setOrientation(LinearLayout.VERTICAL);add(card,devices,4);
-        Button refresh=button("ПРОВЕРИТЬ КЛЮЧИ",PANEL2,WHITE);add(card,refresh,12);
-        refresh.setOnClickListener(v->loadConversationDevices(id,devices,statusLine));
-        add(card,label("Отправка сообщений будет включена после завершения проверки ключей и подключения защищённого обмена.",11,MUTED,false),14);
-        Button back=button("НАЗАД К ЧАТАМ",PANEL2,WHITE);add(card,back,14);back.setOnClickListener(v->{activeConversationId="";renderHome();});
+        Button refresh=button("ОБНОВИТЬ КЛЮЧИ И СООБЩЕНИЯ",PANEL2,WHITE);add(card,refresh,12);
+        refresh.setOnClickListener(v->{
+            loadConversationDevices(id,devices,statusLine);
+            loadConversationMessages(id,conversationMessageList,conversationMessageStatus);
+        });
+        LinearLayout messagesCard=panel();add(root,messagesCard,10);
+        add(messagesCard,label("ЗАШИФРОВАННЫЕ СООБЩЕНИЯ",10,ACID,true),2);
+        conversationMessageStatus=label("Загружаем историю…",11,MUTED,false);
+        add(messagesCard,conversationMessageStatus,6);
+        conversationMessageScroll=new ScrollView(this);
+        conversationMessageList=new LinearLayout(this);
+        conversationMessageList.setOrientation(LinearLayout.VERTICAL);
+        conversationMessageScroll.addView(conversationMessageList);
+        messagesCard.addView(conversationMessageScroll,new LinearLayout.LayoutParams(-1,dp(220)));
+        LinearLayout composer=new LinearLayout(this);
+        composer.setOrientation(LinearLayout.HORIZONTAL);
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+        add(messagesCard,composer,10);
+        conversationMessageInput=field("Сообщение",false);
+        composer.addView(conversationMessageInput,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button send=button("ОТПРАВИТЬ",PURPLE,WHITE);
+        LinearLayout.LayoutParams sendParams=new LinearLayout.LayoutParams(-2,dp(48));
+        sendParams.leftMargin=dp(6);composer.addView(send,sendParams);
+        send.setOnClickListener(v->sendConversationMessage());
+        conversationMessageInput.setOnEditorActionListener((v,action,event)->{
+            sendConversationMessage();return true;
+        });
+        Button back=button("НАЗАД К ЧАТАМ",PANEL2,WHITE);add(root,back,12);
+        back.setOnClickListener(v->{
+            activeConversationId="";
+            conversationMessageList=null;conversationMessageInput=null;
+            conversationMessageStatus=null;conversationMessageScroll=null;
+            renderHome();
+        });
         footer();
         loadConversationDevices(id,devices,statusLine);
+        loadConversationMessages(id,conversationMessageList,conversationMessageStatus);
     }
 
     private void loadConversationDevices(String conversationId,LinearLayout devices,TextView statusLine) {
@@ -655,6 +691,253 @@ public final class MainActivity extends Activity {
                         }
                     }
                     statusLine.setText("Устройств: "+bundles.size()+" · подтверждено: "+trusted);
+                });
+            }catch(Exception e){
+                runOnUiThread(()->{
+                    if(!"conversation".equals(currentScreen)||!conversationId.equals(activeConversationId))return;
+                    statusLine.setText(message(e));
+                    if(isUnauthorized(e))handleSessionFailure(e);
+                });
+            }
+        });
+    }
+
+    private String pendingMessageIdKey(String conversationId) {
+        return "pending_message_id."+conversationId;
+    }
+
+    private String pendingMessageHashKey(String conversationId) {
+        return "pending_message_hash."+conversationId;
+    }
+
+    private String pendingClaimKey(String conversationId,String deviceId) {
+        return "pending_claim."+conversationId+"."+deviceId;
+    }
+
+    private String sha256Hex(String value) throws GeneralSecurityException {
+        byte[] digest=MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+        StringBuilder out=new StringBuilder();
+        for(byte b:digest)out.append(String.format(java.util.Locale.US,"%02x",b&0xff));
+        return out.toString();
+    }
+
+    private void sendConversationMessage() {
+        if(conversationMessageInput==null||activeConversationId.isEmpty())return;
+        if(!"direct".equals(activeConversationKind)){
+            if(conversationMessageStatus!=null)conversationMessageStatus.setText("Пока поддерживаются только личные диалоги. Для групп нужна отдельная схема групповых ключей.");
+            return;
+        }
+        String plain=conversationMessageInput.getText().toString().trim();
+        if(plain.isEmpty())return;
+        if(plain.getBytes(StandardCharsets.UTF_8).length>2500){
+            conversationMessageStatus.setText("Пока максимум 2500 байт на сообщение: сервер ограничивает размер зашифрованного пакета.");
+            return;
+        }
+        final String conversationId=activeConversationId;
+        final String digest;
+        try{digest=sha256Hex(plain);}catch(Exception e){conversationMessageStatus.setText(message(e));return;}
+        String pendingId=prefs.getString(pendingMessageIdKey(conversationId),null);
+        String pendingHash=prefs.getString(pendingMessageHashKey(conversationId),null);
+        if(pendingId!=null&&!digest.equals(pendingHash)){
+            conversationMessageStatus.setText("Есть незавершённая отправка. Повтори исходный текст, чтобы безопасно завершить её без дубля.");
+            return;
+        }
+        if(pendingId==null){
+            pendingId=UUID.randomUUID().toString();
+            if(!prefs.edit().putString(pendingMessageIdKey(conversationId),pendingId)
+                    .putString(pendingMessageHashKey(conversationId),digest).commit()){
+                conversationMessageStatus.setText("Не удалось сохранить идентификатор отправки.");
+                return;
+            }
+        }
+        final String clientMessageId=pendingId;
+        final String messageText=plain;
+        conversationMessageInput.setEnabled(false);
+        conversationMessageStatus.setText("Проверяем устройства и создаём зашифрованные конверты…");
+        io.execute(()->{
+            ArrayList<String> claimKeys=new ArrayList<>();
+            try{
+                String token=sessionToken();
+                JSONObject me=request("GET","/v1/me",null,token);
+                String myId=me.optString("id","");
+                String myDeviceId=stableDeviceId();
+                JSONObject membersResponse=request("GET","/v1/conversations/"+conversationId+"/members",null,token);
+                JSONArray members=membersResponse.optJSONArray("members");
+                String peerId="";
+                if(members!=null)for(int i=0;i<members.length();i++){
+                    JSONObject member=members.optJSONObject(i);
+                    if(member!=null&&!myId.equals(member.optString("userId",""))){
+                        if(!peerId.isEmpty())throw new GeneralSecurityException("В личном диалоге обнаружено больше одного собеседника.");
+                        peerId=member.optString("userId","");
+                    }
+                }
+                if(peerId.isEmpty())throw new GeneralSecurityException("Собеседник не найден.");
+                List<PreKeyApiClient.DeviceBundle> devices=PreKeyApiClient.fetchDeviceBundles(
+                        API,conversationId,peerId,token);
+                if(devices.isEmpty())throw new GeneralSecurityException("У собеседника нет опубликованных ключей. Пусть он откроет K.C.H. и обновит регистрацию устройства.");
+                if(devices.size()>3)throw new GeneralSecurityException("Слишком много устройств у собеседника. Пока поддерживается максимум три.");
+                JSONArray envelopes=new JSONArray();
+                for(PreKeyApiClient.DeviceBundle device:devices){
+                    String pinned=prefs.getString(trustedDevicePrefKey(device.accountId,device.deviceId),"");
+                    if(pinned.isEmpty()||!pinned.equals(device.identityFingerprint))
+                        throw new GeneralSecurityException("Сначала сверь и подтверди отпечаток каждого устройства собеседника.");
+                    PreKeyApiClient.TrustedDeviceBundle trusted=device.verifyAndTrust(
+                            pinned,System.currentTimeMillis()/1000L);
+                    if(trusted==null)throw new GeneralSecurityException("Ключ устройства собеседника недействителен или истёк.");
+                    String claimKey=pendingClaimKey(conversationId,device.deviceId);
+                    String requestId=prefs.getString(claimKey,null);
+                    if(requestId==null){
+                        requestId=UUID.randomUUID().toString();
+                        if(!prefs.edit().putString(claimKey,requestId).commit())
+                            throw new GeneralSecurityException("Не удалось сохранить запрос ключа.");
+                    }
+                    claimKeys.add(claimKey);
+                    PreKeyApiClient.Claim claim=PreKeyApiClient.claim(
+                            API,conversationId,trusted,myDeviceId,requestId,token);
+                    if(claim.oneTimePreKey==null)
+                        throw new GeneralSecurityException("У собеседника закончились одноразовые ключи. Он должен обновить их публикацию.");
+                    JSONObject envelope=KchMessageEnvelope.encrypt(
+                            messageText,conversationId,myId,myDeviceId,
+                            device.accountId,device.deviceId,claim.oneTimePreKey.keyId,
+                            claim.oneTimePreKey.getPublicKeyEncoded());
+                    envelopes.put(envelope);
+                }
+                JSONObject packet=new JSONObject();
+                packet.put("v",1);
+                packet.put("envelopes",envelopes);
+                String encoded=packet.toString();
+                if(encoded.length()>20000)throw new GeneralSecurityException("Зашифрованный пакет превышает лимит сервера.");
+                JSONObject body=new JSONObject();
+                body.put("ciphertext",encoded);
+                body.put("clientMessageId",clientMessageId);
+                JSONObject sent=request("POST","/v1/conversations/"+conversationId+"/messages",body,token);
+                JSONObject cached=new JSONObject();
+                cached.put("id",sent.optString("id",""));
+                cached.put("text",messageText);
+                cached.put("senderUserId",myId);
+                cached.put("createdAt",sent.optLong("createdAt",System.currentTimeMillis()/1000L));
+                LocalMessageCache.put(this,conversationId,cached);
+                SharedPreferences.Editor editor=prefs.edit()
+                        .remove(pendingMessageIdKey(conversationId))
+                        .remove(pendingMessageHashKey(conversationId));
+                for(String key:claimKeys)editor.remove(key);
+                editor.commit();
+                runOnUiThread(()->{
+                    if(conversationMessageInput!=null){
+                        conversationMessageInput.setText("");
+                        conversationMessageInput.setEnabled(true);
+                    }
+                    loadConversationMessages(conversationId,conversationMessageList,conversationMessageStatus);
+                });
+            }catch(Exception e){
+                runOnUiThread(()->{
+                    if(conversationMessageInput!=null)conversationMessageInput.setEnabled(true);
+                    if(conversationMessageStatus!=null)conversationMessageStatus.setText(message(e));
+                    if(isUnauthorized(e))handleSessionFailure(e);
+                });
+            }
+        });
+    }
+
+    private JSONObject findCachedMessage(JSONArray cache,String id) {
+        if(cache==null||id==null)return null;
+        for(int i=0;i<cache.length();i++){
+            JSONObject item=cache.optJSONObject(i);
+            if(item!=null&&id.equals(item.optString("id","")))return item;
+        }
+        return null;
+    }
+
+    private void loadConversationMessages(String conversationId,LinearLayout list,TextView statusLine) {
+        if(list==null||statusLine==null||conversationId==null||conversationId.isEmpty())return;
+        statusLine.setText("Загружаем зашифрованную историю…");
+        io.execute(()->{
+            try{
+                String token=sessionToken();
+                JSONObject me=request("GET","/v1/me",null,token);
+                String myId=me.optString("id","");
+                String myDeviceId=stableDeviceId();
+                JSONArray response=request("GET","/v1/conversations/"+conversationId+"/messages",null,token)
+                        .optJSONArray("messages");
+                JSONArray cache=LocalMessageCache.load(this,conversationId);
+                ArrayList<JSONObject> visible=new ArrayList<>();
+                HashMap<String,List<PreKeyApiClient.DeviceBundle>> senderDeviceCache=new HashMap<>();
+                int locked=0;
+                if(response!=null){
+                    for(int i=0;i<response.length();i++){
+                        JSONObject row=response.optJSONObject(i);
+                        if(row==null)continue;
+                        String messageId=row.optString("id","");
+                        JSONObject local=findCachedMessage(cache,messageId);
+                        if(local==null){
+                            try{
+                                JSONObject packet=new JSONObject(row.optString("ciphertext",""));
+                                JSONArray envelopes=packet.optJSONArray("envelopes");
+                                JSONObject envelope=null;
+                                if(envelopes!=null)for(int j=0;j<envelopes.length();j++){
+                                    JSONObject candidate=envelopes.optJSONObject(j);
+                                    if(candidate!=null&&myDeviceId.equals(candidate.optString("recipientDeviceId",""))){
+                                        envelope=candidate;break;
+                                    }
+                                }
+                                if(envelope==null){locked++;continue;}
+                                String senderId=row.optString("sender_user_id","");
+                                String senderDeviceId=envelope.optString("senderDeviceId","");
+                                List<PreKeyApiClient.DeviceBundle> senderDevices=senderDeviceCache.get(senderId);
+                                if(senderDevices==null){
+                                    senderDevices=PreKeyApiClient.fetchDeviceBundles(API,conversationId,senderId,token);
+                                    senderDeviceCache.put(senderId,senderDevices);
+                                }
+                                PreKeyApiClient.DeviceBundle sender=null;
+                                for(PreKeyApiClient.DeviceBundle candidate:senderDevices){
+                                    if(candidate.deviceId.equals(senderDeviceId)){sender=candidate;break;}
+                                }
+                                if(sender==null)throw new GeneralSecurityException("Устройство отправителя не найдено.");
+                                String pinned=prefs.getString(trustedDevicePrefKey(senderId,senderDeviceId),"");
+                                if(pinned.isEmpty()||!pinned.equals(sender.identityFingerprint)||
+                                        !pinned.equals(DeviceIdentity.fingerprint(sender.getIdentityPublicKey())))
+                                    throw new GeneralSecurityException("Отпечаток отправителя не подтверждён.");
+                                String prekeyId=envelope.optString("recipientPreKeyId","");
+                                LocalOneTimePreKeyStore.StoredOneTimePreKey localKey=
+                                        LocalOneTimePreKeyStore.load(this,myId,myDeviceId,prekeyId);
+                                String plain=KchMessageEnvelope.decrypt(envelope,conversationId,
+                                        senderId,senderDeviceId,myId,myDeviceId,prekeyId,
+                                        localKey.keyPair.getPrivate(),sender.getIdentityPublicKey());
+                                local=new JSONObject();
+                                local.put("id",messageId);
+                                local.put("text",plain);
+                                local.put("senderUserId",senderId);
+                                local.put("createdAt",row.optLong("created_at",0));
+                                LocalMessageCache.put(this,conversationId,local);
+                                if(LocalOneTimePreKeyStore.STATUS_PUBLISHED.equals(localKey.status))
+                                    LocalOneTimePreKeyStore.markConsumed(this,prekeyId);
+                                LocalOneTimePreKeyStore.deleteConsumed(this,prekeyId);
+                                cache.put(local);
+                            }catch(Exception decryptError){locked++;continue;}
+                        }
+                        visible.add(local);
+                    }
+                }
+                final int lockedCount=locked;
+                runOnUiThread(()->{
+                    if(!"conversation".equals(currentScreen)||!conversationId.equals(activeConversationId)||
+                            conversationMessageList!=list)return;
+                    list.removeAllViews();
+                    for(JSONObject item:visible){
+                        boolean own=myId.equals(item.optString("senderUserId",""));
+                        LinearLayout bubble=panel();
+                        bubble.setPadding(dp(12),dp(9),dp(12),dp(9));
+                        add(list,bubble,6);
+                        add(bubble,label(own?"Ты":"Собеседник",10,own?ACID:CYAN,true),0);
+                        TextView text=label(item.optString("text",""),13,WHITE,false);
+                        text.setTextIsSelectable(true);
+                        add(bubble,text,4);
+                    }
+                    statusLine.setText("Сообщений: "+visible.size()+
+                            (lockedCount>0?" · недоступно на этом устройстве: "+lockedCount:"")+
+                            " · расшифрованный текст хранится только локально");
+                    if(conversationMessageScroll!=null)
+                        conversationMessageScroll.post(()->conversationMessageScroll.fullScroll(View.FOCUS_DOWN));
                 });
             }catch(Exception e){
                 runOnUiThread(()->{
