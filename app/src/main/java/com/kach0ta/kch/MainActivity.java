@@ -940,26 +940,33 @@ public final class MainActivity extends Activity {
                                 if(envelope==null){locked++;continue;}
                                 String senderId=row.optString("sender_user_id","");
                                 String senderDeviceId=envelope.optString("senderDeviceId","");
-                                List<PreKeyApiClient.DeviceBundle> senderDevices=senderDeviceCache.get(senderId);
-                                if(senderDevices==null){
-                                    senderDevices=PreKeyApiClient.fetchDeviceBundles(API,conversationId,senderId,token);
-                                    senderDeviceCache.put(senderId,senderDevices);
-                                }
-                                PreKeyApiClient.DeviceBundle sender=null;
-                                for(PreKeyApiClient.DeviceBundle candidate:senderDevices){
-                                    if(candidate.deviceId.equals(senderDeviceId)){sender=candidate;break;}
-                                }
-                                if(sender==null)throw new GeneralSecurityException("Устройство отправителя не найдено.");
                                 String pinned=prefs.getString(trustedDevicePrefKey(senderId,senderDeviceId),"");
-                                if(pinned.isEmpty()||!pinned.equals(sender.identityFingerprint)||
-                                        !pinned.equals(DeviceIdentity.fingerprint(sender.getIdentityPublicKey())))
-                                    throw new GeneralSecurityException("Отпечаток отправителя не подтверждён.");
+                                byte[] senderIdentity=loadTrustedIdentityPublicKey(senderId,senderDeviceId);
+                                if(senderIdentity==null){
+                                    List<PreKeyApiClient.DeviceBundle> senderDevices=senderDeviceCache.get(senderId);
+                                    if(senderDevices==null){
+                                        senderDevices=PreKeyApiClient.fetchDeviceBundles(API,conversationId,senderId,token);
+                                        senderDeviceCache.put(senderId,senderDevices);
+                                    }
+                                    for(PreKeyApiClient.DeviceBundle candidate:senderDevices){
+                                        if(candidate.deviceId.equals(senderDeviceId)&&
+                                                pinned.equals(candidate.identityFingerprint)&&
+                                                pinned.equals(DeviceIdentity.fingerprint(candidate.getIdentityPublicKey()))){
+                                            senderIdentity=candidate.getIdentityPublicKey();
+                                            prefs.edit().putString(trustedIdentityPrefKey(senderId,senderDeviceId),
+                                                    Base64.encodeToString(senderIdentity,Base64.NO_WRAP)).apply();
+                                            break;
+                                        }
+                                    }
+                                }
+                                if(senderIdentity==null||pinned.isEmpty())
+                                    throw new GeneralSecurityException("Отпечаток отправителя не подтверждён или ключ устройства больше недоступен.");
                                 String prekeyId=envelope.optString("recipientPreKeyId","");
                                 LocalOneTimePreKeyStore.StoredOneTimePreKey localKey=
                                         LocalOneTimePreKeyStore.load(this,myId,myDeviceId,prekeyId);
                                 String plain=KchMessageEnvelope.decrypt(envelope,conversationId,
                                         senderId,senderDeviceId,myId,myDeviceId,prekeyId,
-                                        localKey.keyPair.getPrivate(),sender.getIdentityPublicKey());
+                                        localKey.keyPair.getPrivate(),senderIdentity);
                                 local=new JSONObject();
                                 local.put("id",messageId);
                                 local.put("text",plain);
