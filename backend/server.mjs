@@ -115,6 +115,11 @@ CREATE TABLE IF NOT EXISTS messages (
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at);
 `);
 
+const claimColumns = db.prepare("PRAGMA table_info(prekey_claims)").all().map(c => c.name);
+if (!claimColumns.includes("signed_key_id")) {
+  // Upgrade databases created by the first idempotent-claim draft.
+  db.exec("ALTER TABLE prekey_claims ADD COLUMN signed_key_id TEXT");
+}
 const userColumns = db.prepare("PRAGMA table_info(users)").all().map(c => c.name);
 if (!userColumns.includes("avatar_data")) db.exec("ALTER TABLE users ADD COLUMN avatar_data TEXT");
 if (!userColumns.includes("avatar_ciphertext")) db.exec("ALTER TABLE users ADD COLUMN avatar_ciphertext TEXT");
