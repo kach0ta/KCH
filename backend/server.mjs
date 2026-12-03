@@ -758,7 +758,7 @@ const server = createServer(async (req, res) => {
           CASE
             WHEN c.kind = 'direct' AND
               (SELECT COUNT(*) FROM conversation_members x WHERE x.conversation_id = c.id) = 1
-              THEN 'Старое Избранное'
+              THEN 'Избранное'
             WHEN c.kind = 'direct' THEN
               (SELECT '@' || u.username FROM conversation_members x
                JOIN users u ON u.id = x.user_id
