@@ -1471,6 +1471,25 @@ public final class MainActivity extends Activity {
             });
         });
 
+        Button envelopeCheck=button("ПРОВЕРИТЬ E2EE СООБЩЕНИЙ",PANEL2,WHITE);
+        add(panel,envelopeCheck,8);
+        TextView envelopeStatus=label("Проверка защищённого конверта ещё не запускалась.",11,MUTED,false);
+        add(panel,envelopeStatus,8);
+        envelopeCheck.setOnClickListener(v->{
+            envelopeCheck.setEnabled(false);
+            envelopeStatus.setText("Проверяем ECDH, подпись и целостность сообщения…");
+            io.execute(()->{
+                String report;
+                try{report=KchMessageEnvelopeSelfTest.run();}
+                catch(Exception e){report="ОШИБКА E2EE: "+message(e);}
+                final String result=report;
+                runOnUiThread(()->{
+                    envelopeStatus.setText(result);
+                    envelopeCheck.setEnabled(true);
+                });
+            });
+        });
+
         Button back=button("НАЗАД К НАСТРОЙКАМ",PANEL2,WHITE);add(panel,back,18);back.setOnClickListener(v->showSettings());
         footer();
     }
