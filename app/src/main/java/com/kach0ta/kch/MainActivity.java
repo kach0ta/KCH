@@ -576,8 +576,8 @@ public final class MainActivity extends Activity {
                 JSONObject response=request("GET","/v1/conversations/"+conversationId+"/messages",null,sessionToken());
                 JSONArray messages=response.optJSONArray("messages");
                 runOnUiThread(()->{
-                    if(!"self_chat".equals(currentScreen)||!conversationId.equals(activeSelfConversationId))return;
                     selfMessagesLoading=false;
+                    if(!"self_chat".equals(currentScreen)||!conversationId.equals(activeSelfConversationId))return;
                     renderSelfMessages(messages==null?new JSONArray():messages);
                 });
             } catch(Exception e) {
