@@ -623,6 +623,10 @@ public final class MainActivity extends Activity {
                 String token=sessionToken();
                 JSONObject me=request("GET","/v1/me",null,token);
                 String myId=me.optString("id","");
+                String myDeviceId=stableDeviceId();
+                if(LocalOneTimePreKeyStore.countForDevice(this,myId,myDeviceId)<20){
+                    try{publishPrekeys(myId,myDeviceId,token);}catch(Exception ignored){}
+                }
                 JSONObject membersResponse=request("GET","/v1/conversations/"+conversationId+"/members",null,token);
                 JSONArray members=membersResponse.optJSONArray("members");
                 ArrayList<JSONObject> peers=new ArrayList<>();
