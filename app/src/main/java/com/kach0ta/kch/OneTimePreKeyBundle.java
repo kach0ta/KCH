@@ -47,6 +47,22 @@ public final class OneTimePreKeyBundle {
     }
 
     /**
+     * Parses untrusted server metadata. The signature must be verified with
+     * an independently trusted device identity before the key is used.
+     */
+    public static OneTimePreKeyBundle restoreUntrusted(String accountId, String deviceId,
+                                                       String keyId, byte[] encodedPublicKey,
+                                                       byte[] signature)
+            throws GeneralSecurityException {
+        byte[] transcript = canonicalPayload(accountId, deviceId, keyId, encodedPublicKey);
+        if (signature == null || signature.length == 0 || signature.length > MAX_SIGNATURE_BYTES) {
+            throw new GeneralSecurityException("Invalid untrusted one-time prekey signature");
+        }
+        return new OneTimePreKeyBundle(accountId, deviceId, keyId,
+                encodedPublicKey, signature);
+    }
+
+    /**
      * Verifies the bundle against an already trusted device identity key.
      * A public identity key received from the server is not trusted by itself.
      */
