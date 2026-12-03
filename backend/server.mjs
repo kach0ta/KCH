@@ -128,9 +128,6 @@ CREATE TABLE IF NOT EXISTS messages (
   client_message_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id
-  ON messages(conversation_id, sender_user_id, client_message_id)
-  WHERE client_message_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS moderator_applications (
   user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   reason TEXT NOT NULL CHECK (length(reason) BETWEEN 20 AND 2000),
