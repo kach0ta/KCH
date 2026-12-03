@@ -282,6 +282,83 @@ const server = createServer(async (req, res) => {
     const me = currentUser(req);
     if (!me) return error(res, "unauthorized", 401);
 
+    if (req.method === "GET" && path === "/v1/moderation/status") {
+      const application = db.prepare("SELECT reason,status,created_at,reviewed_at FROM moderator_applications WHERE user_id=?").get(me.id) || null;
+      return reply(res, { role: me.role || "user", application });
+    }
+
+    if (req.method === "POST" && path === "/v1/moderation/applications") {
+      if (me.role === "moderator" || me.role === "root_admin") return error(res, "already_moderator", 409);
+      const d = await readJson(req, 8192);
+      const reason = typeof d?.reason === "string" ? d.reason.trim() : "";
+      if (reason.length < 20 || reason.length > 2000) return error(res, "application_reason_invalid");
+      const existing = db.prepare("SELECT status FROM moderator_applications WHERE user_id=?").get(me.id);
+      if (existing?.status === "pending") return error(res, "application_already_pending", 409);
+      db.prepare("INSERT INTO moderator_applications(user_id,reason,status,created_at,reviewed_at,reviewed_by) VALUES(?,?,'pending',?,NULL,NULL) ON CONFLICT(user_id) DO UPDATE SET reason=excluded.reason,status='pending',created_at=excluded.created_at,reviewed_at=NULL,reviewed_by=NULL")
+        .run(me.id, reason, now());
+      return reply(res, { ok: true, status: "pending" }, 201);
+    }
+
+    if (req.method === "POST" && path === "/v1/root/bootstrap") {
+      const d = await readJson(req, 8192);
+      const configured = process.env.KCH_ROOT_BOOTSTRAP_TOKEN || "";
+      const supplied = typeof d?.token === "string" ? d.token : "";
+      if (configured.length < 32 || supplied.length !== configured.length ||
+          !timingSafeEqual(Buffer.from(supplied), Buffer.from(configured))) {
+        return error(res, "bootstrap_token_invalid", 403);
+      }
+      const claimed = db.transaction(() => {
+        const state = db.prepare("SELECT consumed_at FROM root_bootstrap_state WHERE id=1").get();
+        const root = db.prepare("SELECT id FROM users WHERE role='root_admin' LIMIT 1").get();
+        if (!state || state.consumed_at !== null || root) return false;
+        db.prepare("UPDATE users SET role='root_admin' WHERE id=?").run(me.id);
+        db.prepare("UPDATE root_bootstrap_state SET consumed_at=? WHERE id=1 AND consumed_at IS NULL").run(now());
+        return true;
+      })();
+      if (!claimed) return error(res, "root_bootstrap_already_used", 409);
+      return reply(res, { ok: true, role: "root_admin" });
+    }
+
+    if (req.method === "GET" && path === "/v1/root/moderator-applications") {
+      if (me.role !== "root_admin") return error(res, "forbidden", 403);
+      const rows = db.prepare("SELECT a.user_id AS userId,u.username,u.display_name AS displayName,a.reason,a.status,a.created_at AS createdAt FROM moderator_applications a JOIN users u ON u.id=a.user_id WHERE a.status='pending' ORDER BY a.created_at")
+        .all();
+      return reply(res, { applications: rows });
+    }
+
+    const decisionPrefix = "/v1/root/moderator-applications/";
+    const decisionSuffix = "/decision";
+    if (req.method === "POST" && path.startsWith(decisionPrefix) && path.endsWith(decisionSuffix)) {
+      if (me.role !== "root_admin") return error(res, "forbidden", 403);
+      const targetId = path.slice(decisionPrefix.length, -decisionSuffix.length);
+      if (!/^[0-9a-f-]{36}$/i.test(targetId)) return error(res, "application_not_found", 404);
+      const d = await readJson(req, 8192);
+      if (!d || !["approve","reject"].includes(d.decision)) return error(res, "decision_invalid");
+      const application = db.prepare("SELECT status FROM moderator_applications WHERE user_id=?").get(targetId);
+      if (!application || application.status !== "pending") return error(res, "application_not_pending", 404);
+      const nextRole = d.decision === "approve" ? "moderator" : "user";
+      db.transaction(() => {
+        db.prepare("UPDATE users SET role=? WHERE id=? AND role<>'root_admin'").run(nextRole, targetId);
+        db.prepare("UPDATE moderator_applications SET status=?,reviewed_at=?,reviewed_by=? WHERE user_id=? AND status='pending'")
+          .run(d.decision === "approve" ? "approved" : "rejected", now(), me.id, targetId);
+      })();
+      return reply(res, { ok: true, decision: d.decision });
+    }
+
+    const revokePrefix = "/v1/root/moderators/";
+    const revokeSuffix = "/revoke";
+    if (req.method === "POST" && path.startsWith(revokePrefix) && path.endsWith(revokeSuffix)) {
+      if (me.role !== "root_admin") return error(res, "forbidden", 403);
+      const targetId = path.slice(revokePrefix.length, -revokeSuffix.length);
+      if (!/^[0-9a-f-]{36}$/i.test(targetId)) return error(res, "moderator_not_found", 404);
+      if (targetId === me.id) return error(res, "cannot_revoke_self", 409);
+      const changed = db.prepare("UPDATE users SET role='user' WHERE id=? AND role='moderator'").run(targetId);
+      if (!changed.changes) return error(res, "moderator_not_found", 404);
+      db.prepare("UPDATE moderator_applications SET status='rejected',reviewed_at=?,reviewed_by=? WHERE user_id=? AND status='approved'")
+        .run(now(), me.id, targetId);
+      return reply(res, { ok: true, role: "user" });
+    }
+
     if (req.method === "POST" && path === "/v1/devices/register") {
       const d = await readJson(req, 8192);
       if (!d || typeof d.deviceId !== "string" ||
