@@ -199,6 +199,25 @@ public final class LocalOneTimePreKeyStore {
         return countRecords(preferences(context));
     }
 
+    /** Returns locally retained, unconsumed keys for safe publication/retry. */
+    public static synchronized List<StoredOneTimePreKey> listForPublication(
+            Context context, String accountId, String deviceId)
+            throws GeneralSecurityException {
+        if (context == null) throw new GeneralSecurityException("Context is required");
+        SharedPreferences prefs = preferences(context);
+        List<StoredOneTimePreKey> result = new ArrayList<>();
+        for (String fullKey : prefs.getAll().keySet()) {
+            if (!fullKey.startsWith(PREFIX) || !fullKey.endsWith(".status")) continue;
+            String keyId = fullKey.substring(PREFIX.length(),
+                    fullKey.length() - ".status".length());
+            String status = prefs.getString(fullKey, null);
+            if (STATUS_LOCAL_ONLY.equals(status) || STATUS_PUBLISHED.equals(status)) {
+                result.add(load(context, accountId, deviceId, keyId));
+            }
+        }
+        return result;
+    }
+
     private static boolean transition(Context context, String keyId,
                                       String expected, String next) {
         if (context == null || !isValidKeyId(keyId)) return false;
