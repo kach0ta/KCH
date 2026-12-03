@@ -99,6 +99,30 @@ public final class LocalPreKeyStore {
         return new StoredPreKey(bundle, pair);
     }
 
+    /** Restores a previously published prekey by its authenticated key ID. */
+    public static synchronized StoredPreKey loadExisting(Context context, String accountId,
+                                                          String deviceId, String keyId)
+            throws GeneralSecurityException {
+        if (context == null) throw new GeneralSecurityException("Context is required");
+        validateKeyId(keyId);
+        SharedPreferences prefs = context.getApplicationContext()
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        String base = PREFIX + keyId + ".";
+        String storedAccount = prefs.getString(base + "account", null);
+        String storedDevice = prefs.getString(base + "device", null);
+        String storedPublic = prefs.getString(base + "public", null);
+        String storedSignature = prefs.getString(base + "signature", null);
+        String storedPrivate = prefs.getString(base + "private", null);
+        long storedExpiry = prefs.getLong(base + "expires", -1L);
+        if (!accountId.equals(storedAccount) || !deviceId.equals(storedDevice) ||
+                storedPublic == null || storedSignature == null || storedPrivate == null ||
+                storedExpiry <= 0) {
+            throw new GeneralSecurityException("Requested local prekey is unavailable");
+        }
+        return restore(context, accountId, deviceId, keyId, storedExpiry,
+                storedPublic, storedSignature, storedPrivate);
+    }
+
     /** Explicitly deletes a local prekey after the protocol confirms it is retired. */
     public static boolean delete(Context context, String keyId) {
         if (context == null || keyId == null || !keyId.matches("[A-Za-z0-9._-]{1,64}")) {
