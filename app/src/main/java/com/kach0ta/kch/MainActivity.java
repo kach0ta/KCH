@@ -918,6 +918,7 @@ public final class MainActivity extends Activity {
                                 if(LocalOneTimePreKeyStore.STATUS_PUBLISHED.equals(localKey.status))
                                     LocalOneTimePreKeyStore.markConsumed(this,prekeyId);
                                 LocalOneTimePreKeyStore.deleteConsumed(this,prekeyId);
+                                try{publishPrekeys(myId,myDeviceId,token);}catch(Exception ignored){}
                                 cache.put(local);
                             }catch(Exception decryptError){locked++;continue;}
                         }
