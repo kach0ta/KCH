@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -114,6 +115,8 @@ public final class MainActivity extends Activity {
                 String token=result.getString("token");
                 String encrypted=Aes256Gcm.encrypt(token,TOKEN_AAD.getBytes(StandardCharsets.UTF_8));
                 prefs.edit().putString("token_enc",encrypted).remove("token").putString("username",name.toLowerCase()).apply();
+                String accountId=result.optJSONObject("user")==null?"":result.optJSONObject("user").optString("id","");
+                if(!accountId.isEmpty()) registerDeviceBestEffort(accountId,token);
                 runOnUiThread(this::loadChats);
             }catch(Exception e){runOnUiThread(()->android.widget.Toast.makeText(this,message(e),android.widget.Toast.LENGTH_LONG).show());}
         });
@@ -145,6 +148,38 @@ public final class MainActivity extends Activity {
         }catch(Exception e){return null;}
     }
 
+    private String stableDeviceId() {
+        String id=prefs.getString("device_id",null);
+        if(id==null||id.isEmpty()){
+            id=UUID.randomUUID().toString();
+            prefs.edit().putString("device_id",id).apply();
+        }
+        return id;
+    }
+
+    private void registerDeviceBestEffort(String accountId,String token) {
+        try {
+            String deviceId=stableDeviceId();
+            DeviceRegistrationProof proof=DeviceRegistrationProof.create(accountId,deviceId);
+            JSONObject body=new JSONObject();
+            body.put("deviceId",deviceId);
+            body.put("identityPublicKey",Base64.encodeToString(proof.getIdentityPublicKey(),Base64.NO_WRAP));
+            body.put("signature",Base64.encodeToString(proof.getSignature(),Base64.NO_WRAP));
+            request("POST","/v1/devices/register",body,token);
+            prefs.edit().putString("registered_device_account",accountId).apply();
+        } catch(Exception ignored) {
+            // Login remains available while older server deployments are being upgraded.
+            // Registration is retried at the next successful authentication.
+        }
+    }
+
+    private boolean isServerSleeping(Exception e) {
+        String m=e==null?"":String.valueOf(e.getMessage()).toLowerCase(java.util.Locale.US);
+        return m.contains("server_sleeping")||m.contains("http 502")||
+                m.contains("http 503")||m.contains("http 504")||
+                m.contains("sockettimeoutexception")||m.contains("read timed out");
+    }
+
     private void loadChats() {
         base("ТВОЁ ПРОСТРАНСТВО");
         add(root,label("Загружаем твои диалоги…",14,MUTED,false),14);
@@ -157,10 +192,11 @@ public final class MainActivity extends Activity {
                 runOnUiThread(()->{
                     if(message(e).contains("unauthorized")){prefs.edit().clear().apply();showAuth();}
                     else{
-                        base("НЕТ СОЕДИНЕНИЯ");
+                        boolean sleeping=isServerSleeping(e);
+                        base(sleeping?"СЕРВЕР ПРОСЫПАЕТСЯ":"НЕТ СОЕДИНЕНИЯ");
                         LinearLayout panel=panel();add(root,panel,8);
-                        add(panel,label("Не удалось загрузить чаты",19,WHITE,true),2);
-                        add(panel,label(message(e),13,MUTED,false),8);
+                        add(panel,label(sleeping?"Сервер уснул. Подождите около 10 секунд и перейдите":"Не удалось загрузить чаты",19,WHITE,true),2);
+                        add(panel,label(sleeping?"Первый запрос после простоя может разбудить сервер. Нажмите повторить примерно через 10 секунд.":message(e),13,MUTED,false),8);
                         Button retry=button("ПОВТОРИТЬ",PURPLE,WHITE);add(panel,retry,14);retry.setOnClickListener(v->loadChats());
                         footer();
                     }
@@ -582,7 +618,11 @@ public final class MainActivity extends Activity {
         c.setRequestProperty("Accept","application/json");
         if(token!=null)c.setRequestProperty("Authorization","Bearer "+token);
         if(body!=null){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");try(OutputStream o=c.getOutputStream()){o.write(body.toString().getBytes(StandardCharsets.UTF_8));}}
-        int code=c.getResponseCode();InputStream in=code>=200&&code<300?c.getInputStream():c.getErrorStream();
+        int code;
+        try { code=c.getResponseCode(); }
+        catch(java.net.SocketTimeoutException timeout) { c.disconnect(); throw new Exception("server_sleeping",timeout); }
+        if(code==502||code==503||code==504){c.disconnect();throw new Exception("server_sleeping");}
+        InputStream in=code>=200&&code<300?c.getInputStream():c.getErrorStream();
         StringBuilder text=new StringBuilder();
         try(BufferedReader r=new BufferedReader(new InputStreamReader(in,StandardCharsets.UTF_8))){String line;while((line=r.readLine())!=null)text.append(line);}
         c.disconnect();JSONObject out=new JSONObject(text.toString());
@@ -608,6 +648,7 @@ public final class MainActivity extends Activity {
         if(m.contains("avatar_too_large"))return "Фото больше 5 МБ. Выбери файл поменьше.";
         if(m.contains("invalid_credentials"))return "Неверный ник или пароль.";
         if(m.contains("unauthorized"))return "Сессия завершилась. Войди снова.";
+        if(m.contains("server_sleeping")||m.contains("http 502")||m.contains("http 503")||m.contains("http 504")||m.contains("sockettimeoutexception")||m.contains("read timed out"))return "Сервер уснул. Подождите около 10 секунд и перейдите.";
         if(m.contains("timeout")||m.contains("failed to connect")||m.contains("Unable to resolve host"))return "Нет соединения с сервером. Проверь интернет.";
         if(m.contains("username_too_short"))return "Ник слишком короткий.";
         if(m.contains("username_too_long"))return "Ник слишком длинный.";
