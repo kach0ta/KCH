@@ -121,6 +121,41 @@ public final class MainActivity extends Activity {
         footer();
     }
 
+    private void showRegistration() {
+        currentScreen="auth";
+        base("PRIVATE MESSENGER  /  РЕГИСТРАЦИЯ");
+        LinearLayout panel=panel();
+        add(root,panel,8);
+        add(panel,label("Сессия больше не действует.",21,WHITE,true),2);
+        add(panel,label("Войди в существующий аккаунт или создай новый K.C.H.",13,MUTED,false),7);
+        username=field("Имя пользователя",false);
+        add(panel,username,18);
+        password=field("Пароль",true);
+        add(panel,password,10);
+        Button register=button("СОЗДАТЬ АККАУНТ",ACID,BG);
+        add(panel,register,16);
+        Button login=button("УЖЕ ЕСТЬ АККАУНТ — ВОЙТИ",PURPLE,WHITE);
+        add(panel,login,9);
+        status=label("",12,CYAN,false);
+        add(panel,status,12);
+        register.setOnClickListener(v->authenticate(true));
+        login.setOnClickListener(v->authenticate(false));
+        footer();
+    }
+
+    private boolean isUnauthorized(Exception e) {
+        return message(e).toLowerCase(java.util.Locale.US).contains("unauthorized");
+    }
+
+    private void handleSessionFailure(Exception e) {
+        if(isUnauthorized(e)) {
+            prefs.edit().remove("token_enc").remove("token").apply();
+            showRegistration();
+        } else {
+            android.widget.Toast.makeText(this,message(e),android.widget.Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void authenticate(boolean create) {
         String name=username.getText().toString().trim();
         String pass=password.getText().toString();
@@ -137,7 +172,7 @@ public final class MainActivity extends Activity {
                 String encrypted=Aes256Gcm.encrypt(token,TOKEN_AAD.getBytes(StandardCharsets.UTF_8));
                 prefs.edit().putString("token_enc",encrypted).remove("token").putString("username",name.toLowerCase()).apply();
                 runOnUiThread(this::loadChats);
-            }catch(Exception e){runOnUiThread(()->android.widget.Toast.makeText(this,message(e),android.widget.Toast.LENGTH_LONG).show());}
+            }catch(Exception e){runOnUiThread(()->handleSessionFailure(e));}
         });
     }
 
@@ -257,7 +292,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(()->{cachedChats=chats==null?new JSONArray():chats;renderHome();});
             }catch(Exception e){
                 runOnUiThread(()->{
-                    if(message(e).contains("unauthorized")){prefs.edit().clear().apply();showAuth();}
+                    if(isUnauthorized(e)){prefs.edit().remove("token_enc").remove("token").apply();showRegistration();}
                     else{
                         boolean sleeping=isServerSleeping(e);
                         base(sleeping?"СЕРВЕР ПРОСЫПАЕТСЯ":"НЕТ СОЕДИНЕНИЯ");
@@ -688,7 +723,7 @@ public final class MainActivity extends Activity {
             String name=updated.optString("username",prefs.getString("username",""));
             prefs.edit().putString("username",name).apply();
             runOnUiThread(()->{info.setText("Профиль сохранён.");});
-        }catch(Exception e){runOnUiThread(()->info.setText(message(e)));}});
+        }catch(Exception e){runOnUiThread(()->{if(isUnauthorized(e)){prefs.edit().remove("token_enc").remove("token").apply();showRegistration();}else info.setText(message(e));});}});
     }
 
 
@@ -716,7 +751,7 @@ public final class MainActivity extends Activity {
             JSONObject body=new JSONObject();body.put("kind","direct");body.put("self",true);
             JSONObject result=request("POST","/v1/conversations",body,sessionToken());
             runOnUiThread(()->showSelfChat(result.optString("id")));
-        }catch(Exception e){runOnUiThread(()->showStatus(message(e)));}});
+        }catch(Exception e){runOnUiThread(()->{if(isUnauthorized(e)){prefs.edit().remove("token_enc").remove("token").apply();showRegistration();}else showStatus(message(e));});}});
     }
 
     private JSONObject request(String method,String path,JSONObject body,String token)throws Exception {
