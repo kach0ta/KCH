@@ -803,6 +803,13 @@ public final class MainActivity extends Activity {
         }
         String plain=conversationMessageInput.getText().toString().trim();
         if(plain.isEmpty())return;
+        if(queuedConversationChunks!=null &&
+                (queuedConversationChunkIndex>=queuedConversationChunks.size() ||
+                 !plain.equals(queuedConversationChunks.get(queuedConversationChunkIndex)))){
+            conversationMessageInput.setText(queuedConversationChunks.get(queuedConversationChunkIndex));
+            conversationMessageStatus.setText("Сначала заверши отправку уже разделённого текста. Текущая часть восстановлена.");
+            return;
+        }
         if(queuedConversationChunks==null && plain.getBytes(StandardCharsets.UTF_8).length>2500){
             try {
                 queuedConversationChunks=splitUtf8Messages(plain,2500);
