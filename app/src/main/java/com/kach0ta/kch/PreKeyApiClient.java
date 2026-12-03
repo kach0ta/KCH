@@ -182,7 +182,7 @@ public final class PreKeyApiClient {
             String keyId = requiredString(oneTimeJson, "keyId");
             byte[] publicKey = decodeCanonical(requiredString(oneTimeJson, "publicKey"), 1024);
             byte[] signature = decodeCanonical(requiredString(oneTimeJson, "signature"), 128);
-            oneTime = OneTimePreKeyBundle.restore(
+            oneTime = OneTimePreKeyBundle.restoreUntrusted(
                     targetUserId, targetDeviceId, keyId, publicKey, signature);
         }
         return new Claim(targetUserId, targetDeviceId,
@@ -196,8 +196,8 @@ public final class PreKeyApiClient {
         if (expiry <= 0) throw new GeneralSecurityException("Invalid signed prekey expiry");
         byte[] publicKey = decodeCanonical(requiredString(json, "publicKey"), 1024);
         byte[] signature = decodeCanonical(requiredString(json, "signature"), 128);
-        return SignedPreKeyBundle.restore(accountId, deviceId, keyId, expiry,
-                publicKey, signature, null);
+        return SignedPreKeyBundle.restoreUntrusted(accountId, deviceId, keyId, expiry,
+                publicKey, signature);
     }
 
     private static JSONObject request(String method, String apiBase, String path,
