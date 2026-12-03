@@ -797,8 +797,11 @@ public final class MainActivity extends Activity {
                     claimKeys.add(claimKey);
                     PreKeyApiClient.Claim claim=PreKeyApiClient.claim(
                             API,conversationId,trusted,myDeviceId,requestId,token);
-                    if(claim.oneTimePreKey==null)
+                    if(claim.oneTimePreKey==null){
+                        prefs.edit().remove(claimKey).commit();
+                        claimKeys.remove(claimKey);
                         throw new GeneralSecurityException("У собеседника закончились одноразовые ключи. Он должен обновить их публикацию.");
+                    }
                     JSONObject envelope=KchMessageEnvelope.encrypt(
                             messageText,conversationId,myId,myDeviceId,
                             device.accountId,device.deviceId,claim.oneTimePreKey.keyId,
