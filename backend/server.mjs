@@ -38,6 +38,25 @@ CREATE TABLE IF NOT EXISTS registered_devices (
   revoked_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_registered_devices_user ON registered_devices(user_id, revoked_at);
+CREATE TABLE IF NOT EXISTS signed_prekeys (
+  device_id TEXT PRIMARY KEY NOT NULL REFERENCES registered_devices(device_id) ON DELETE CASCADE,
+  key_id TEXT NOT NULL,
+  public_key BLOB NOT NULL,
+  signature BLOB NOT NULL,
+  expires_at INTEGER NOT NULL,
+  published_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS one_time_prekeys (
+  device_id TEXT NOT NULL REFERENCES registered_devices(device_id) ON DELETE CASCADE,
+  key_id TEXT NOT NULL,
+  public_key BLOB NOT NULL,
+  signature BLOB NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('available','claimed')),
+  published_at INTEGER NOT NULL,
+  claimed_at INTEGER,
+  PRIMARY KEY (device_id, key_id)
+);
+CREATE INDEX IF NOT EXISTS idx_one_time_prekeys_available ON one_time_prekeys(device_id, status, published_at);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY NOT NULL,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -263,6 +282,106 @@ const server = createServer(async (req, res) => {
           .run(d.deviceId, me.id, publicKeyBytes, fingerprint, now(), now());
       }
       return reply(res, { ok: true, deviceId: d.deviceId, identityFingerprint: fingerprint });
+    }
+
+    const devicePrekeyMatch = path.match(/^\/v1\/devices\/([0-9a-f-]+)\/prekeys$/i);
+    if (devicePrekeyMatch && req.method === "POST") {
+      const deviceId = devicePrekeyMatch[1];
+      const device = db.prepare("SELECT user_id,identity_public_key,revoked_at FROM registered_devices WHERE device_id = ?").get(deviceId);
+      if (!device || device.user_id !== me.id || device.revoked_at) return error(res, "device_not_found", 404);
+      const d = await readJson(req, 256 * 1024);
+      if (!d || !d.signedPreKey || !Array.isArray(d.oneTimePreKeys) ||
+          d.oneTimePreKeys.length > 100) return error(res, "prekey_publication_invalid");
+      const decode = (value, max) => {
+        if (typeof value !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(value) ||
+            value.length > Math.ceil(max * 4 / 3) + 4) return null;
+        const b = Buffer.from(value, "base64");
+        return b.length && b.length <= max && b.toString("base64") === value ? b : null;
+      };
+      const int32 = n => { const b=Buffer.alloc(4); b.writeInt32BE(n); return b; };
+      const int64 = n => { const b=Buffer.alloc(8); b.writeBigInt64BE(BigInt(n)); return b; };
+      const str = value => { const b=Buffer.from(value,"utf8"); return Buffer.concat([int32(b.length),b]); };
+      const validId = value => typeof value === "string" && /^[A-Za-z0-9._-]{1,128}$/.test(value);
+      let identity;
+      try {
+        identity = createPublicKey({key:Buffer.from(device.identity_public_key),format:"der",type:"spki"});
+        if(identity.asymmetricKeyType!=="ec" || identity.asymmetricKeyDetails?.namedCurve!=="prime256v1")
+          return error(res,"device_identity_key_invalid");
+      } catch { return error(res,"device_identity_key_invalid"); }
+      const verifyP256 = (purpose, transcript, signature) => {
+        const signed=Buffer.concat([Buffer.from("KCH-DEVICE-IDENTITY-V1\0"+purpose+"\0","utf8"),transcript]);
+        return verifySignature("sha256",signed,identity,signature);
+      };
+
+      const sp=d.signedPreKey;
+      if(!validId(sp.keyId) || !Number.isSafeInteger(sp.expiresAt) ||
+          sp.expiresAt <= now() || sp.expiresAt > now()+90*24*60*60) return error(res,"signed_prekey_metadata_invalid");
+      const spPublic=decode(sp.publicKey,1024), spSignature=decode(sp.signature,128);
+      if(!spPublic||!spSignature) return error(res,"signed_prekey_encoding_invalid");
+      let spKey;
+      try {
+        spKey=createPublicKey({key:spPublic,format:"der",type:"spki"});
+        if(spKey.asymmetricKeyType!=="ec" || spKey.asymmetricKeyDetails?.namedCurve!=="prime256v1")
+          return error(res,"signed_prekey_curve_invalid");
+      } catch { return error(res,"signed_prekey_key_invalid"); }
+      const spTranscript=Buffer.concat([
+        Buffer.from("KCH-SIGNED-PREKEY\0","ascii"),int32(1),
+        str(me.id),str(deviceId),str(sp.keyId),int64(sp.expiresAt),
+        int32(spPublic.length),spPublic
+      ]);
+      let spValid=false;
+      try { spValid=verifyP256("SIGNED-PREKEY-V1",spTranscript,spSignature); } catch {}
+      if(!spValid) return error(res,"signed_prekey_signature_invalid",401);
+
+      const prepared=[];
+      const seen=new Set();
+      for(const item of d.oneTimePreKeys) {
+        if(!item || !validId(item.keyId) || seen.has(item.keyId)) return error(res,"one_time_prekey_metadata_invalid");
+        seen.add(item.keyId);
+        const publicBytes=decode(item.publicKey,1024), signature=decode(item.signature,128);
+        if(!publicBytes||!signature) return error(res,"one_time_prekey_encoding_invalid");
+        try {
+          const key=createPublicKey({key:publicBytes,format:"der",type:"spki"});
+          if(key.asymmetricKeyType!=="ec" || key.asymmetricKeyDetails?.namedCurve!=="prime256v1")
+            return error(res,"one_time_prekey_curve_invalid");
+        } catch { return error(res,"one_time_prekey_key_invalid"); }
+        const transcript=Buffer.concat([
+          Buffer.from("KCH-ONE-TIME-PREKEY\0","ascii"),int32(1),
+          str(me.id),str(deviceId),str(item.keyId),int32(publicBytes.length),publicBytes
+        ]);
+        let valid=false;
+        try { valid=verifyP256("ONE-TIME-PREKEY-V1",transcript,signature); } catch {}
+        if(!valid) return error(res,"one_time_prekey_signature_invalid",401);
+        prepared.push({keyId:item.keyId,publicBytes,signature});
+      }
+
+      const publish=db.transaction(() => {
+        const current=db.prepare("SELECT key_id,public_key,signature,expires_at FROM signed_prekeys WHERE device_id=?").get(deviceId);
+        if(current && current.key_id===sp.keyId) {
+          if(!Buffer.from(current.public_key).equals(spPublic) ||
+              !Buffer.from(current.signature).equals(spSignature) || current.expires_at!==sp.expiresAt)
+            throw new Error("signed_prekey_id_conflict");
+        } else {
+          db.prepare("INSERT INTO signed_prekeys(device_id,key_id,public_key,signature,expires_at,published_at) VALUES(?,?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET key_id=excluded.key_id,public_key=excluded.public_key,signature=excluded.signature,expires_at=excluded.expires_at,published_at=excluded.published_at")
+            .run(deviceId,sp.keyId,spPublic,spSignature,sp.expiresAt,now());
+        }
+        const add=db.prepare("INSERT INTO one_time_prekeys(device_id,key_id,public_key,signature,status,published_at) VALUES(?,?,?,?, 'available', ?) ON CONFLICT(device_id,key_id) DO NOTHING");
+        const check=db.prepare("SELECT public_key,signature FROM one_time_prekeys WHERE device_id=? AND key_id=?");
+        for(const item of prepared) {
+          add.run(deviceId,item.keyId,item.publicBytes,item.signature,now());
+          const existing=check.get(deviceId,item.keyId);
+          if(!existing || !Buffer.from(existing.public_key).equals(item.publicBytes) ||
+              !Buffer.from(existing.signature).equals(item.signature))
+            throw new Error("one_time_prekey_id_conflict");
+        }
+      });
+      try { publish(); } catch(e) {
+        if(e?.message==="signed_prekey_id_conflict" || e?.message==="one_time_prekey_id_conflict")
+          return error(res,"prekey_id_conflict",409);
+        throw e;
+      }
+      const available=db.prepare("SELECT COUNT(*) AS count FROM one_time_prekeys WHERE device_id=? AND status='available'").get(deviceId).count;
+      return reply(res,{ok:true,signedPreKeyId:sp.keyId,publishedOneTimePreKeys:prepared.length,availableOneTimePreKeys:available});
     }
 
     if (req.method === "GET" && path === "/v1/me") {
