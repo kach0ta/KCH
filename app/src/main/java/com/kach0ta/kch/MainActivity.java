@@ -69,6 +69,8 @@ public final class MainActivity extends Activity {
     private boolean chatsLoaded=false, chatsLoading=false;
     private final Set<String> selectedChats=new HashSet<>();
     private boolean chatSelectionMode=false;
+    private LinearLayout chatSelectionBar;
+    private TextView chatSelectionCount;
     private String selectedTab="chats";
     private final Set<String> selectedMessageIds=new HashSet<>();
     private boolean messageSelectionMode=false;
@@ -438,6 +440,7 @@ public final class MainActivity extends Activity {
 
     private void renderTabContent() {
         content.removeAllViews();
+        chatSelectionBar=null;chatSelectionCount=null;
         if("chats".equals(selectedTab)){
             if(chatSelectionMode) addSelectionToolbar();
             addRestoreHiddenChats();
@@ -457,7 +460,7 @@ public final class MainActivity extends Activity {
                 if(hidden.contains(c.optString("id"))) continue;
                 String kind=c.optString("kind","chat");
                 String title=c.optString("title","");
-                if(title.isEmpty())title=kind.equals("direct")?tx("Личный чат","Private chat"):kind.equals("group")?tx("Группа","Group"):tx("Приватный канал","Private channel");
+                if(title==null||title.trim().isEmpty()||"null".equalsIgnoreCase(title.trim()))title=kind.equals("direct")?tx("Личный чат","Private chat"):kind.equals("group")?tx("Группа","Group"):tx("Приватный канал","Private channel");
                 addChatCard(c.optString("id"),title,kind.equals("direct")?tx("ЛИЧНЫЙ ДИАЛОГ","DIRECT CHAT"):kind.equals("group")?tx("ГРУППА","GROUP"):tx("КАНАЛ","CHANNEL"),c.optString("role","member"));
                 any=true;
             }
@@ -510,14 +513,54 @@ public final class MainActivity extends Activity {
             card.setElevation(dp(5));
             avatar.setBackground(glass(0xFF7560B8,0xFF32718B,50));
         }
+        card.setTag(id);
         card.setOnLongClickListener(v->{if(!chatSelectionMode){chatSelectionMode=true;selectedChats.clear();}toggleChatSelection(id);return true;});
         card.setOnClickListener(v->{if(chatSelectionMode)toggleChatSelection(id);else openConversation(id,title,kind);});
     }
 
-    private void toggleChatSelection(String id) { if(selectedChats.contains(id))selectedChats.remove(id);else selectedChats.add(id);if(selectedChats.isEmpty())chatSelectionMode=false;renderHome(); }
-    private void clearChatSelection(){selectedChats.clear();chatSelectionMode=false;renderHome();}
+    private void toggleChatSelection(String id) {
+        if(selectedChats.contains(id))selectedChats.remove(id);else selectedChats.add(id);
+        if(selectedChats.isEmpty()){
+            chatSelectionMode=false;
+            if(chatSelectionBar!=null&&chatSelectionBar.getParent()==content)content.removeView(chatSelectionBar);
+            chatSelectionBar=null;chatSelectionCount=null;
+        } else {
+            chatSelectionMode=true;
+            if(chatSelectionBar==null)addSelectionToolbar();
+        }
+        refreshChatSelectionStyles();
+        if(chatSelectionCount!=null)chatSelectionCount.setText("Выбрано: "+selectedChats.size());
+    }
+    private void clearChatSelection(){
+        selectedChats.clear();chatSelectionMode=false;
+        if(chatSelectionBar!=null&&chatSelectionBar.getParent()==content)content.removeView(chatSelectionBar);
+        chatSelectionBar=null;chatSelectionCount=null;
+        refreshChatSelectionStyles();
+    }
+    private void refreshChatSelectionStyles(){
+        if(content==null)return;
+        Set<String> pinned=prefs.getStringSet("pinned_chats",new HashSet<>());
+        for(int i=0;i<content.getChildCount();i++){
+            View view=content.getChildAt(i);
+            if(!(view instanceof LinearLayout))continue;
+            LinearLayout card=(LinearLayout)view;
+            Object tag=card.getTag();if(!(tag instanceof String))continue;
+            String id=(String)tag;boolean selected=selectedChats.contains(id);
+            card.setBackground(selected?glass(0xFF485A82,0xFF514477,22):glass(0xD9272D49,0xCC292744,22));
+            card.setElevation(selected?dp(4):0);
+            if(card.getChildCount()>0&&card.getChildAt(0) instanceof TextView){
+                card.getChildAt(0).setBackground(glass(selected?0xFF7560B8:0xCC604E91,selected?0xFF32718B:0xCC32718B,50));
+            }
+            if(card.getChildCount()>2&&card.getChildAt(card.getChildCount()-1) instanceof TextView){
+                TextView arrow=(TextView)card.getChildAt(card.getChildCount()-1);
+                arrow.setText(selected?"✓":(pinned.contains(id)?"⌖":"›"));
+                arrow.setTextColor(selected?ACID:CYAN);
+            }
+        }
+    }
     private void addSelectionToolbar(){
-        LinearLayout bar=panel();add(content,bar,6);add(bar,label("Выбрано: "+selectedChats.size(),13,ACID,true),2);
+        LinearLayout bar=panel();chatSelectionBar=bar;add(content,bar,6);
+        chatSelectionCount=label("Выбрано: "+selectedChats.size(),13,ACID,true);add(bar,chatSelectionCount,2);
         LinearLayout actions=new LinearLayout(this);actions.setOrientation(0);add(bar,actions,8);
         Button pin=button("ЗАКРЕПИТЬ",PANEL2,WHITE);actions.addView(pin,new LinearLayout.LayoutParams(0,dp(44),1));
         Button remove=button("УДАЛИТЬ",0xFF6B344A,WHITE);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(44),1);rp.leftMargin=dp(6);actions.addView(remove,rp);
@@ -679,10 +722,14 @@ public final class MainActivity extends Activity {
         conversationSelectionBar.addView(conversationSelectionCount,new LinearLayout.LayoutParams(0,dp(42),1));
         Button copySelected=button(tx("КОПИРОВАТЬ","COPY"),PANEL2,WHITE);
         conversationSelectionBar.addView(copySelected,new LinearLayout.LayoutParams(-2,dp(40)));
+        Button forwardSelected=button(tx("ПЕРЕСЛАТЬ","FORWARD"),PURPLE,WHITE);
+        LinearLayout.LayoutParams forwardParams=new LinearLayout.LayoutParams(-2,dp(40));forwardParams.leftMargin=dp(5);
+        conversationSelectionBar.addView(forwardSelected,forwardParams);
         Button cancelSelected=button("×",PANEL2,MUTED);
         LinearLayout.LayoutParams cancelParams=new LinearLayout.LayoutParams(dp(40),dp(40));
         cancelParams.leftMargin=dp(5);conversationSelectionBar.addView(cancelSelected,cancelParams);
         copySelected.setOnClickListener(v->copySelectedMessages());
+        forwardSelected.setOnClickListener(v->showForwardPicker());
         cancelSelected.setOnClickListener(v->clearMessageSelection());
 
         conversationMessageStatus=label(tx("Загружаем историю…","Loading messages…"),10,MUTED,false);
