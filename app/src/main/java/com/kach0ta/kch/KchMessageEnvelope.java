@@ -50,7 +50,7 @@ public final class KchMessageEnvelope {
      */
     public static JSONObject encrypt(String plaintext, String conversationId,
                                      String senderUserId, String senderDeviceId,
-                                     String recipientDeviceId, String recipientPreKeyId,
+                                     String recipientUserId, String recipientDeviceId, String recipientPreKeyId,
                                      byte[] recipientPreKeyPublic)
             throws GeneralSecurityException {
         if (plaintext == null) throw new GeneralSecurityException("Message is missing");
@@ -61,6 +61,7 @@ public final class KchMessageEnvelope {
         validateId(conversationId, "conversation");
         validateId(senderUserId, "sender");
         validateId(senderDeviceId, "sender device");
+        validateId(recipientUserId, "recipient");
         validateId(recipientDeviceId, "recipient device");
         validateId(recipientPreKeyId, "recipient prekey");
         PublicKey recipientKey = CryptoPrimitives.decodePublicKey(recipientPreKeyPublic);
@@ -70,7 +71,7 @@ public final class KchMessageEnvelope {
         byte[] salt = randomBytes(SALT_BYTES);
         byte[] nonce = randomBytes(NONCE_BYTES);
         byte[] header = header(conversationId, senderUserId, senderDeviceId,
-                recipientDeviceId, recipientPreKeyId, ephemeralPublic, salt);
+                recipientUserId, recipientDeviceId, recipientPreKeyId, ephemeralPublic, salt);
         byte[] key = CryptoPrimitives.deriveKey(ephemeral.getPrivate(), recipientKey,
                 salt, "KCH-MESSAGE-ECDH-HKDF-SHA256-V1", KEY_BYTES);
         byte[] ciphertext;
@@ -96,6 +97,7 @@ public final class KchMessageEnvelope {
             out.put("conversationId", conversationId);
             out.put("senderUserId", senderUserId);
             out.put("senderDeviceId", senderDeviceId);
+            out.put("recipientUserId", recipientUserId);
             out.put("recipientDeviceId", recipientDeviceId);
             out.put("recipientPreKeyId", recipientPreKeyId);
             out.put("ephemeralPublicKey", b64(ephemeralPublic));
@@ -129,9 +131,11 @@ public final class KchMessageEnvelope {
         String conversationId = required(envelope, "conversationId");
         String senderUserId = required(envelope, "senderUserId");
         String senderDeviceId = required(envelope, "senderDeviceId");
+        String recipientUserId = required(envelope, "recipientUserId");
         String recipientDeviceId = required(envelope, "recipientDeviceId");
         String preKeyId = required(envelope, "recipientPreKeyId");
         if (!expectedConversationId.equals(conversationId) ||
+                !expectedRecipientUserId.equals(recipientUserId) ||
                 !expectedRecipientDeviceId.equals(recipientDeviceId) ||
                 !expectedPreKeyId.equals(preKeyId)) {
             throw new GeneralSecurityException("Message envelope routing mismatch");
@@ -147,7 +151,7 @@ public final class KchMessageEnvelope {
         byte[] signature = decode(envelope, "signature", 128);
         PublicKey ephemeralKey = CryptoPrimitives.decodePublicKey(ephemeralPublic);
         byte[] header = header(conversationId, senderUserId, senderDeviceId,
-                recipientDeviceId, preKeyId, ephemeralPublic, salt);
+                recipientUserId, recipientDeviceId, preKeyId, ephemeralPublic, salt);
         byte[] signed = signedPayload(header, nonce, ciphertext);
         if (!DeviceIdentity.verify(senderIdentityPublic, SIGNATURE_PURPOSE, signed, signature)) {
             throw new GeneralSecurityException("Sender device signature is invalid");
@@ -179,7 +183,7 @@ public final class KchMessageEnvelope {
     }
 
     private static byte[] header(String conversationId, String senderUserId,
-                                 String senderDeviceId, String recipientDeviceId,
+                                 String senderDeviceId, String recipientUserId, String recipientDeviceId,
                                  String preKeyId, byte[] ephemeralPublic, byte[] salt)
             throws GeneralSecurityException {
         try {
@@ -191,6 +195,7 @@ public final class KchMessageEnvelope {
             write(out, conversationId);
             write(out, senderUserId);
             write(out, senderDeviceId);
+            write(out, recipientUserId);
             write(out, recipientDeviceId);
             write(out, preKeyId);
             out.writeInt(ephemeralPublic.length);
