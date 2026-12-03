@@ -115,8 +115,6 @@ public final class MainActivity extends Activity {
                 String token=result.getString("token");
                 String encrypted=Aes256Gcm.encrypt(token,TOKEN_AAD.getBytes(StandardCharsets.UTF_8));
                 prefs.edit().putString("token_enc",encrypted).remove("token").putString("username",name.toLowerCase()).apply();
-                String accountId=result.optJSONObject("user")==null?"":result.optJSONObject("user").optString("id","");
-                if(!accountId.isEmpty()) registerDeviceBestEffort(accountId,token);
                 runOnUiThread(this::loadChats);
             }catch(Exception e){runOnUiThread(()->android.widget.Toast.makeText(this,message(e),android.widget.Toast.LENGTH_LONG).show());}
         });
@@ -185,7 +183,13 @@ public final class MainActivity extends Activity {
         add(root,label("Загружаем твои диалоги…",14,MUTED,false),14);
         io.execute(()->{
             try{
-                JSONObject data=request("GET","/v1/conversations",null,sessionToken());
+                String authToken=sessionToken();
+                try {
+                    JSONObject account=request("GET","/v1/me",null,authToken);
+                    String accountId=account.optString("id","");
+                    if(!accountId.isEmpty()) registerDeviceBestEffort(accountId,authToken);
+                } catch(Exception ignored) {}
+                JSONObject data=request("GET","/v1/conversations",null,authToken);
                 JSONArray chats=data.optJSONArray("conversations");
                 runOnUiThread(()->{cachedChats=chats==null?new JSONArray():chats;renderHome();});
             }catch(Exception e){
