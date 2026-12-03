@@ -165,3 +165,36 @@ Not implemented:
 - group/channel key management.
 
 **K.C.H. is not currently an end-to-end encrypted messenger. Do not use this build for sensitive communications.**
+
+
+## Implementation status update — 2026-12-03
+
+The following items are now wired in the `feature/e2ee-foundation` branch. This update supersedes older status statements above where they say that device registration, prekey APIs, or encrypted direct-message integration are not implemented.
+
+### Implemented in code
+
+- Authenticated device registration with a device identity proof.
+- Publication of signed P-256 prekeys and a bounded pool of identity-signed one-time prekeys.
+- Atomic server-side one-time-prekey claims with idempotent request IDs.
+- Device fingerprint display and manual trust pinning. A changed fingerprint is shown as a security warning.
+- Direct-message encryption to each trusted recipient device using a fresh ephemeral P-256 ECDH key, HKDF-SHA-256, AES-256-GCM, and a sender-device signature.
+- Incoming direct-message decryption only for the current device's matching one-time prekey. After successful decryption, plaintext is cached locally under Android Keystore encryption and the consumed one-time private key is retired.
+- Crash/network retry support for message submission through a persisted client message ID and server-side deduplication.
+- Direct-message history retrieval and manual refresh. The server stores only the serialized encrypted envelope packet.
+- Avatar image encryption with a random content key. The content key is wrapped separately for each trusted recipient device and stored by the server as an opaque envelope. A recipient decrypts the envelope with its local signed prekey and then decrypts the avatar image.
+- An on-device envelope self-test covering successful round-trip, tampered ciphertext, wrong routing context, and wrong recipient private key.
+
+### Explicit limitations
+
+- This is a custom per-message envelope protocol, **not** a complete Signal protocol. It does not implement X3DH, Double Ratchet, post-compromise security, robust out-of-order delivery, or a complete replay-resistant session state machine.
+- Direct messaging is enabled only for 1:1 conversations. Group and channel message encryption is not enabled.
+- Messages are limited to 2,500 UTF-8 bytes and at most three recipient devices per direct conversation under the current server ciphertext-size limit.
+- The sender's current installation caches its own outgoing plaintext locally. Other installations belonging to the same sender do not receive a self-copy; there is no cloud history restore.
+- The local decrypted-message cache is bounded to the most recent 100 messages. Losing app data or the Android Keystore key can make uncached history inaccessible.
+- Avatar key envelopes currently use the recipient's signed prekey rather than a one-time prekey. Avatar key sharing is attempted when a conversation's device list is refreshed, and only for recipient devices whose fingerprints have been pinned.
+- Avatar and message transport metadata (account/device IDs, membership, timing and ciphertext size) remains visible to the server.
+- Photos/files other than profile avatars, group sender keys, read receipts, edits, replies, and deletion synchronization are not part of this implementation.
+
+### Verification state
+
+The code includes an on-device E2EE envelope self-test in Settings → Проверка устройства. It has **not yet been run against a freshly built APK in this work session**. The latest Android changes have not been compiled or tested on two real accounts. The backend changes have not been deployed to Netrun from this branch. Do not describe this build as independently audited or production-ready.
