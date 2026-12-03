@@ -60,6 +60,17 @@ CREATE TABLE IF NOT EXISTS one_time_prekeys (
   PRIMARY KEY (device_id, key_id)
 );
 CREATE INDEX IF NOT EXISTS idx_one_time_prekeys_available ON one_time_prekeys(device_id, status, published_at);
+CREATE TABLE IF NOT EXISTS prekey_claims (
+  request_id TEXT PRIMARY KEY NOT NULL,
+  claimant_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  claimant_device_id TEXT NOT NULL REFERENCES registered_devices(device_id) ON DELETE CASCADE,
+  conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  target_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  target_device_id TEXT NOT NULL REFERENCES registered_devices(device_id) ON DELETE CASCADE,
+  one_time_key_id TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_prekey_claims_target ON prekey_claims(target_device_id, created_at);
 CREATE TABLE IF NOT EXISTS sessions (
   id TEXT PRIMARY KEY NOT NULL,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -386,6 +397,123 @@ const server = createServer(async (req, res) => {
       }
       const available=db.prepare("SELECT COUNT(*) AS count FROM one_time_prekeys WHERE device_id=? AND status='available'").get(deviceId).count;
       return reply(res,{ok:true,signedPreKeyId:sp.keyId,publishedOneTimePreKeys:prepared.length,availableOneTimePreKeys:available});
+    }
+
+    const prekeyBundlesMatch = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/prekeys$/i);
+    if (prekeyBundlesMatch && req.method === "GET") {
+      const conversationId = prekeyBundlesMatch[1];
+      const targetUserId = url.searchParams.get("userId") || "";
+      const allowed = db.prepare("SELECT 1 FROM conversation_members WHERE conversation_id=? AND user_id=?")
+        .get(conversationId, me.id);
+      const targetMember = db.prepare("SELECT 1 FROM conversation_members WHERE conversation_id=? AND user_id=?")
+        .get(conversationId, targetUserId);
+      if (!allowed || !targetMember || targetUserId === me.id) return error(res, "not_found", 404);
+      const devices = db.prepare(`
+        SELECT d.device_id, d.identity_public_key, d.identity_fingerprint,
+               s.key_id AS signed_key_id, s.public_key AS signed_public_key,
+               s.signature AS signed_signature, s.expires_at AS signed_expires_at
+        FROM registered_devices d
+        JOIN signed_prekeys s ON s.device_id=d.device_id AND s.is_current=1 AND s.expires_at>?
+        WHERE d.user_id=? AND d.revoked_at IS NULL
+        ORDER BY d.created_at ASC
+      `).all(now(), targetUserId);
+      return reply(res, {
+        userId: targetUserId,
+        devices: devices.map(d => ({
+          deviceId: d.device_id,
+          identityPublicKey: Buffer.from(d.identity_public_key).toString("base64"),
+          identityFingerprint: d.identity_fingerprint,
+          signedPreKey: {
+            keyId: d.signed_key_id,
+            publicKey: Buffer.from(d.signed_public_key).toString("base64"),
+            signature: Buffer.from(d.signed_signature).toString("base64"),
+            expiresAt: d.signed_expires_at
+          },
+          availableOneTimePreKeys: db.prepare("SELECT COUNT(*) AS count FROM one_time_prekeys WHERE device_id=? AND status='available'").get(d.device_id).count
+        }))
+      });
+    }
+
+    const prekeyClaimMatch = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/prekeys\/claim$/i);
+    if (prekeyClaimMatch && req.method === "POST") {
+      const conversationId = prekeyClaimMatch[1];
+      const d = await readJson(req, 8192);
+      if (!d || typeof d.targetUserId !== "string" ||
+          typeof d.targetDeviceId !== "string" ||
+          typeof d.claimantDeviceId !== "string" ||
+          typeof d.requestId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(d.requestId)) {
+        return error(res, "prekey_claim_invalid");
+      }
+      const callerDevice = db.prepare("SELECT device_id FROM registered_devices WHERE device_id=? AND user_id=? AND revoked_at IS NULL")
+        .get(d.claimantDeviceId, me.id);
+      const targetDevice = db.prepare("SELECT device_id FROM registered_devices WHERE device_id=? AND user_id=? AND revoked_at IS NULL")
+        .get(d.targetDeviceId, d.targetUserId);
+      const callerMember = db.prepare("SELECT 1 FROM conversation_members WHERE conversation_id=? AND user_id=?")
+        .get(conversationId, me.id);
+      const targetMember = db.prepare("SELECT 1 FROM conversation_members WHERE conversation_id=? AND user_id=?")
+        .get(conversationId, d.targetUserId);
+      if (!callerDevice || !targetDevice || !callerMember || !targetMember || d.targetUserId===me.id) {
+        return error(res, "not_found", 404);
+      }
+
+      const claim = db.transaction(() => {
+        const previous = db.prepare("SELECT * FROM prekey_claims WHERE request_id=?").get(d.requestId);
+        if (previous) {
+          if (previous.claimant_user_id!==me.id ||
+              previous.claimant_device_id!==d.claimantDeviceId ||
+              previous.conversation_id!==conversationId ||
+              previous.target_user_id!==d.targetUserId ||
+              previous.target_device_id!==d.targetDeviceId) {
+            return { conflict: true };
+          }
+          const priorKey = previous.one_time_key_id
+            ? db.prepare("SELECT key_id,public_key,signature FROM one_time_prekeys WHERE device_id=? AND key_id=? AND status='claimed'")
+                .get(d.targetDeviceId, previous.one_time_key_id)
+            : null;
+          const signed = db.prepare("SELECT key_id,public_key,signature,expires_at FROM signed_prekeys WHERE device_id=? AND is_current=1 AND expires_at>?")
+            .get(d.targetDeviceId, now());
+          return { replay: true, signed, oneTime: priorKey || null };
+        }
+        const signed = db.prepare("SELECT key_id,public_key,signature,expires_at FROM signed_prekeys WHERE device_id=? AND is_current=1 AND expires_at>?")
+          .get(d.targetDeviceId, now());
+        if (!signed) return { missing: true };
+        const oneTime = db.prepare("SELECT key_id,public_key,signature FROM one_time_prekeys WHERE device_id=? AND status='available' ORDER BY published_at,key_id LIMIT 1")
+          .get(d.targetDeviceId);
+        if (oneTime) {
+          const changed = db.prepare("UPDATE one_time_prekeys SET status='claimed',claimed_at=? WHERE device_id=? AND key_id=? AND status='available'")
+            .run(now(), d.targetDeviceId, oneTime.key_id);
+          if (changed.changes!==1) throw new Error("prekey_claim_race");
+        }
+        db.prepare("INSERT INTO prekey_claims(request_id,claimant_user_id,claimant_device_id,conversation_id,target_user_id,target_device_id,one_time_key_id,created_at) VALUES(?,?,?,?,?,?,?,?)")
+          .run(d.requestId,me.id,d.claimantDeviceId,conversationId,d.targetUserId,d.targetDeviceId,oneTime?.key_id||null,now());
+        return { signed, oneTime: oneTime || null };
+      });
+      let result;
+      try { result=claim(); } catch(e) {
+        if(e?.message==="prekey_claim_race") return error(res,"prekey_claim_retry",409);
+        throw e;
+      }
+      if(result.conflict) return error(res,"prekey_request_id_conflict",409);
+      if(result.missing) return error(res,"signed_prekey_unavailable",404);
+      if(!result.signed) return error(res,"signed_prekey_unavailable",404);
+      return reply(res,{
+        ok:true,
+        replay:!!result.replay,
+        targetUserId:d.targetUserId,
+        targetDeviceId:d.targetDeviceId,
+        signedPreKey:{
+          keyId:result.signed.key_id,
+          publicKey:Buffer.from(result.signed.public_key).toString("base64"),
+          signature:Buffer.from(result.signed.signature).toString("base64"),
+          expiresAt:result.signed.expires_at
+        },
+        oneTimePreKey:result.oneTime?{
+          keyId:result.oneTime.key_id,
+          publicKey:Buffer.from(result.oneTime.public_key).toString("base64"),
+          signature:Buffer.from(result.oneTime.signature).toString("base64")
+        }:null
+      });
     }
 
     if (req.method === "GET" && path === "/v1/me") {
