@@ -106,8 +106,8 @@ public final class MainActivity extends Activity {
         add(root,panel,8);
         add(panel,label("Связь без лишнего шума.",23,WHITE,true),2);
         add(panel,label("Войди или создай аккаунт K.C.H.",13,MUTED,false),7);
-        username=field("Юзернейм (@ можно не вводить)",false);
-        add(panel,username,18);
+        username=field("",false);
+        add(panel,usernameField(username,"Юзернейм"),18);
         password=field("Пароль",true);
         add(panel,password,10);
         Button login=button("ВОЙТИ",PURPLE,WHITE);
@@ -128,8 +128,8 @@ public final class MainActivity extends Activity {
         add(root,panel,8);
         add(panel,label("Сессия больше не действует.",21,WHITE,true),2);
         add(panel,label("Войди в существующий аккаунт или создай новый K.C.H.",13,MUTED,false),7);
-        username=field("Имя пользователя",false);
-        add(panel,username,18);
+        username=field("",false);
+        add(panel,usernameField(username,"Юзернейм"),18);
         password=field("Пароль",true);
         add(panel,password,10);
         Button register=button("СОЗДАТЬ АККАУНТ",ACID,BG);
@@ -316,9 +316,6 @@ public final class MainActivity extends Activity {
         LinearLayout top=new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setOrientation(LinearLayout.HORIZONTAL);
-        String accountUsername=normalizeUsername(prefs.getString("username",""));
-        TextView greeting=label("Привет, @"+accountUsername+".",20,WHITE,true);
-        top.addView(greeting,new LinearLayout.LayoutParams(0,-2,1));
         TextView online=label("● ONLINE",10,ACID,true);
         top.addView(online);
         add(root,top,8);
@@ -687,17 +684,16 @@ public final class MainActivity extends Activity {
         Button change=button("ИЗМЕНИТЬ ФОТО",PANEL2,WHITE);add(card,change,12);
         change.setOnClickListener(v->pickAvatar());
         add(card,label("Юзернейм",12,MUTED,true),18);
-        EditText nick=field("@username",false);
-        nick.setText("@"+normalizeUsername(myProfile.optString("username",prefs.getString("username",""))));
-        add(card,nick,6);
+        EditText nick=field("",false);
+        nick.setText(normalizeUsername(myProfile.optString("username",prefs.getString("username",""))));
+        add(card,usernameField(nick,"Юзернейм"),6);
         add(card,label("Отображаемое имя",12,MUTED,true),12);
         EditText display=field("Как тебя видят другие",false);display.setText(myProfile.optString("displayName",prefs.getString("username","")));add(card,display,6);
         Button save=button("СОХРАНИТЬ ИЗМЕНЕНИЯ",PURPLE,WHITE);add(card,save,16);
-        TextView info=label("Фото до 5 МБ. Юзернейм: 4–24 символа, английские буквы, цифры и _. Символ @ добавляется автоматически.",11,MUTED,false);add(card,info,10);
+        TextView info=label("Фото до 5 МБ. Юзернейм: 4–24 символа, английские буквы, цифры и _.",11,MUTED,false);add(card,info,10);
         save.setOnClickListener(v->{
             String n=normalizeUsername(nick.getText().toString());
             if(n.length()<4||n.length()>24||!n.matches("[A-Za-z0-9_]+")){info.setText("Проверь юзернейм: от 4 до 24 символов, только A–Z, 0–9 и _.");return;}
-            nick.setText("@"+n);
             JSONObject body=new JSONObject();
             try{body.put("username",n);body.put("displayName",display.getText().toString().trim());}catch(Exception ignored){}
             saveProfile(body,info);
@@ -844,6 +840,24 @@ public final class MainActivity extends Activity {
         p.setPadding(dp(16),dp(16),dp(16),dp(16));
         p.setBackground(glass(0xD9272D49,0xCC292744,22));
         return p;
+    }
+    private LinearLayout usernameField(EditText input,String hint){
+        LinearLayout wrap=new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.HORIZONTAL);
+        wrap.setGravity(Gravity.CENTER_VERTICAL);
+        wrap.setPadding(dp(15),0,dp(12),0);
+        wrap.setBackground(glass(0xCC171B2C,0xCC252A43,16));
+        TextView prefix=label("@",15,WHITE,true);
+        wrap.addView(prefix);
+        input.setSingleLine(true);
+        input.setHint(hint);
+        input.setTextColor(WHITE);
+        input.setHintTextColor(MUTED);
+        input.setTextSize(14);
+        input.setPadding(dp(3),dp(11),dp(3),dp(11));
+        input.setBackgroundColor(Color.TRANSPARENT);
+        wrap.addView(input,new LinearLayout.LayoutParams(0,-2,1));
+        return wrap;
     }
     private EditText field(String hint,boolean secret){
         EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);
