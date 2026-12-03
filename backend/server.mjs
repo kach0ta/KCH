@@ -639,6 +639,16 @@ const server = createServer(async (req, res) => {
       });
     }
 
+    if (req.method === "GET" && path === "/v1/users/search") {
+      const query = (url.searchParams.get("q") || "").trim().replace(/^@/, "").toLowerCase();
+      if (query.length < 2 || query.length > 24 || !/^[a-z0-9_]+$/.test(query)) {
+        return error(res, "search_query_invalid");
+      }
+      const rows = db.prepare("SELECT id,username,display_name FROM users WHERE disabled_at IS NULL AND username LIKE ? AND id <> ? ORDER BY username LIMIT 20")
+        .all(query + "%", me.id);
+      return reply(res, { users: rows });
+    }
+
     if (req.method === "GET" && path === "/v1/conversations") {
       const rows = db.prepare(`
         SELECT c.id,c.kind,c.title,c.created_at,m.role
@@ -712,6 +722,21 @@ const server = createServer(async (req, res) => {
       checkpointStorage();
       return reply(res, { ok: true, conversationId, removedForCurrentUser: true,
         conversationDeleted: result.deleted, remainingMembers: result.remainingMembers });
+    }
+
+    const conversationMembersMatch = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/members$/i);
+    if (conversationMembersMatch && req.method === "GET") {
+      const conversationId = conversationMembersMatch[1];
+      const member = db.prepare("SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?")
+        .get(conversationId, me.id);
+      if (!member) return error(res, "not_found", 404);
+      const rows = db.prepare(`
+        SELECT u.id AS userId,u.username,u.display_name AS displayName,m.role
+        FROM conversation_members m JOIN users u ON u.id=m.user_id
+        WHERE m.conversation_id=? AND u.disabled_at IS NULL
+        ORDER BY m.joined_at,u.username
+      `).all(conversationId);
+      return reply(res, { conversationId, members: rows });
     }
 
     const match = path.match(/^\/v1\/conversations\/([0-9a-f-]+)\/messages(?:\/([0-9a-f-]+))?$/i);
