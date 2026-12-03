@@ -68,6 +68,34 @@ public final class PreKeyApiClient {
                     !constantTimeEquals(calculated, expectedFingerprint)) return false;
             return signedPreKey.verify(identityPublicKey, nowEpochSeconds);
         }
+
+        /** Returns a trust-gated handle only after fingerprint and signature checks pass. */
+        public TrustedDeviceBundle verifyAndTrust(String expectedFingerprint,
+                                                  long nowEpochSeconds)
+                throws GeneralSecurityException {
+            if (!verify(expectedFingerprint, nowEpochSeconds)) return null;
+            return new TrustedDeviceBundle(this, expectedFingerprint);
+        }
+    }
+
+    /** A device bundle whose identity fingerprint has been explicitly pinned. */
+    public static final class TrustedDeviceBundle {
+        private final DeviceBundle source;
+        private final String pinnedFingerprint;
+
+        private TrustedDeviceBundle(DeviceBundle source, String fingerprint) {
+            this.source = source;
+            this.pinnedFingerprint = fingerprint;
+        }
+
+        public String getAccountId() { return source.accountId; }
+        public String getDeviceId() { return source.deviceId; }
+
+        private boolean identityStillMatches() throws GeneralSecurityException {
+            String calculated = DeviceIdentity.fingerprint(source.identityPublicKey);
+            return constantTimeEquals(calculated, pinnedFingerprint) &&
+                    constantTimeEquals(calculated, source.identityFingerprint);
+        }
     }
 
     public static final class Claim {
@@ -91,16 +119,18 @@ public final class PreKeyApiClient {
          * already confirmed by the user. A claim is not trusted merely because
          * it came from the authenticated API.
          */
-        public boolean verifyAgainst(DeviceBundle trustedDevice, long nowEpochSeconds)
+        public boolean verifyAgainst(TrustedDeviceBundle trustedDevice, long nowEpochSeconds)
                 throws GeneralSecurityException {
             if (trustedDevice == null ||
-                    !targetUserId.equals(trustedDevice.accountId) ||
-                    !targetDeviceId.equals(trustedDevice.deviceId)) return false;
-            if (!signedPreKey.verify(trustedDevice.identityPublicKey, nowEpochSeconds)) return false;
+                    !targetUserId.equals(trustedDevice.source.accountId) ||
+                    !targetDeviceId.equals(trustedDevice.source.deviceId) ||
+                    !trustedDevice.identityStillMatches()) return false;
+            byte[] trustedIdentity = trustedDevice.source.identityPublicKey;
+            if (!signedPreKey.verify(trustedIdentity, nowEpochSeconds)) return false;
             if (oneTimePreKey == null) return true;
             if (!targetUserId.equals(oneTimePreKey.accountId) ||
                     !targetDeviceId.equals(oneTimePreKey.deviceId)) return false;
-            return oneTimePreKey.verify(trustedDevice.identityPublicKey);
+            return oneTimePreKey.verify(trustedIdentity);
         }
     }
 
@@ -149,16 +179,18 @@ public final class PreKeyApiClient {
      * ID would consume another one-time key.
      */
     public static Claim claim(
-            String apiBase, String conversationId, String targetUserId,
-            String targetDeviceId, String claimantDeviceId, String requestId,
-            String token) throws Exception {
+            String apiBase, String conversationId, TrustedDeviceBundle trustedTargetDevice,
+            String claimantDeviceId, String requestId, String token) throws Exception {
         requireText(apiBase, "apiBase");
         requireText(conversationId, "conversationId");
-        requireText(targetUserId, "targetUserId");
-        requireText(targetDeviceId, "targetDeviceId");
         requireText(claimantDeviceId, "claimantDeviceId");
         requireText(requestId, "requestId");
         requireText(token, "token");
+        if (trustedTargetDevice == null || !trustedTargetDevice.identityStillMatches()) {
+            throw new GeneralSecurityException("Target device identity is not trusted");
+        }
+        String targetUserId = trustedTargetDevice.source.accountId;
+        String targetDeviceId = trustedTargetDevice.source.deviceId;
         JSONObject body = new JSONObject();
         body.put("targetUserId", targetUserId);
         body.put("targetDeviceId", targetDeviceId);
@@ -183,8 +215,12 @@ public final class PreKeyApiClient {
             oneTime = OneTimePreKeyBundle.restoreUntrusted(
                     targetUserId, targetDeviceId, keyId, publicKey, signature);
         }
-        return new Claim(targetUserId, targetDeviceId,
+        Claim claim = new Claim(targetUserId, targetDeviceId,
                 response.optBoolean("replay", false), signed, oneTime);
+        if (!claim.verifyAgainst(trustedTargetDevice, System.currentTimeMillis() / 1000L)) {
+            throw new GeneralSecurityException("Claimed prekey signature or identity is invalid");
+        }
+        return claim;
     }
 
     private static SignedPreKeyBundle parseSignedPreKey(
