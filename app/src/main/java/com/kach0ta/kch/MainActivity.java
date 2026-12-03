@@ -697,6 +697,7 @@ public final class MainActivity extends Activity {
         save.setOnClickListener(v->{
             String n=normalizeUsername(nick.getText().toString());
             if(n.length()<4||n.length()>24||!n.matches("[A-Za-z0-9_]+")){info.setText("Проверь юзернейм: от 4 до 24 символов, только A–Z, 0–9 и _.");return;}
+            nick.setText("@"+n);
             JSONObject body=new JSONObject();
             try{body.put("username",n);body.put("displayName",display.getText().toString().trim());}catch(Exception ignored){}
             saveProfile(body,info);
