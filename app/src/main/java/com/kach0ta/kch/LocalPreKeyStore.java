@@ -139,15 +139,9 @@ public final class LocalPreKeyStore {
                 factory.generatePrivate(new PKCS8EncodedKeySpec(privateBytes));
         KeyPair pair = new KeyPair(publicKey, privateKey);
 
-        byte[] transcript = SignedPreKeyBundle.canonicalPayload(accountId, deviceId,
-                keyId, expiry, publicBytes);
-        if (!DeviceIdentity.verify(DeviceIdentity.getOrCreatePublicKey(),
-                "SIGNED-PREKEY-V1", transcript, signatureBytes)) {
-            throw new GeneralSecurityException("Stored prekey identity signature is invalid");
-        }
+        SignedPreKeyBundle bundle = SignedPreKeyBundle.restore(accountId,deviceId,
+                keyId,expiry,publicBytes,signatureBytes,DeviceIdentity.getOrCreatePublicKey());
         verifyPair(pair);
-        SignedPreKeyBundle bundle = SignedPreKeyBundle.create(accountId, deviceId,
-                keyId, expiry, publicKey);
         return new StoredPreKey(bundle, pair);
     }
 
