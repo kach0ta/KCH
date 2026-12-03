@@ -399,10 +399,10 @@ public final class MainActivity extends Activity {
         add(heading,label(tx("Твои разговоры и пространства","Your conversations and spaces"),11,MUTED,false),3);
         Button compose=button("+",PURPLE,WHITE);
         header.addView(compose,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        compose.setOnClickListener(v->showStatus(tx("Создание чата подключим следующим этапом.","Chat creation will be added in the next step.")));
+        compose.setOnClickListener(v->showUserSearch());
         EditText search=field(tx("Поиск","Search"),false);
         search.setFocusable(false);
-        search.setOnClickListener(v->showStatus(tx("Поиск по чатам пока не подключён.","Chat search is not connected yet.")));
+        search.setOnClickListener(v->showUserSearch());
         add(root,search,14);
         LinearLayout tabs=new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
@@ -652,6 +652,195 @@ public final class MainActivity extends Activity {
         if(!fingerprint.equals(DeviceIdentity.fingerprint(publicKey)))
             throw new GeneralSecurityException("Stored trusted identity does not match its pinned fingerprint");
         return publicKey;
+    }
+
+    private void showUserSearch() {
+        currentScreen="user_search";
+        base(tx("НОВЫЙ ДИАЛОГ","NEW CHAT"));
+        LinearLayout header=new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        add(root,header,3);
+        Button back=button("‹",PANEL2,WHITE);
+        header.addView(back,new LinearLayout.LayoutParams(dp(44),dp(44)));
+        back.setOnClickListener(v->renderHome());
+        LinearLayout heading=new LinearLayout(this);heading.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams hp=new LinearLayout.LayoutParams(0,-2,1);hp.leftMargin=dp(10);header.addView(heading,hp);
+        heading.addView(label(tx("Найти пользователя","Find a user"),19,WHITE,true));
+        add(heading,label(tx("Поиск по юзернейму","Search by username"),10,MUTED,false),2);
+        LinearLayout searchRow=new LinearLayout(this);searchRow.setOrientation(LinearLayout.HORIZONTAL);searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        add(root,searchRow,14);
+        EditText query=field("@username",false);
+        searchRow.addView(query,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button find=button(tx("НАЙТИ","SEARCH"),PURPLE,WHITE);
+        LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(dp(92),dp(48));fp.leftMargin=dp(7);searchRow.addView(find,fp);
+        TextView hint=label(tx("Введи минимум 2 символа. Поиск ищет по началу юзернейма.","Enter at least 2 characters. Search matches the start of a username."),11,MUTED,false);
+        add(root,hint,7);
+        TextView resultStatus=label("",11,CYAN,false);add(root,resultStatus,10);
+        LinearLayout results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);add(root,results,3);
+        find.setOnClickListener(v->searchUsers(query.getText().toString(),results,resultStatus));
+        query.setOnEditorActionListener((v,action,event)->{searchUsers(query.getText().toString(),results,resultStatus);return true;});
+        footer();
+    }
+
+    private void searchUsers(String raw,LinearLayout results,TextView statusLine) {
+        String query=raw==null?"":raw.trim().replaceFirst("^@","");
+        if(query.length()<2||query.length()>24||!query.matches("[A-Za-z0-9_]+")) {
+            statusLine.setText(tx("Введи от 2 до 24 символов: латиница, цифры или _.","Use 2-24 characters: letters, digits or _."));
+            return;
+        }
+        statusLine.setText(tx("Ищем пользователей…","Searching users…"));
+        results.removeAllViews();
+        io.execute(()->{
+            try {
+                JSONObject response=request("GET","/v1/users/search?q="+android.net.Uri.encode(query),null,sessionToken());
+                JSONArray users=response.optJSONArray("users");
+                runOnUiThread(()->{
+                    if(!"user_search".equals(currentScreen))return;
+                    results.removeAllViews();
+                    int count=0;
+                    if(users!=null)for(int i=0;i<users.length();i++){
+                        JSONObject user=users.optJSONObject(i);if(user==null)continue;
+                        String id=user.optString("id",""),name=user.optString("username","");
+                        if(id.isEmpty()||name.isEmpty())continue;
+                        LinearLayout card=panel();card.setOrientation(LinearLayout.HORIZONTAL);card.setGravity(Gravity.CENTER_VERTICAL);
+                        add(results,card,6);
+                        TextView avatar=label(initials(name),17,WHITE,true);avatar.setGravity(Gravity.CENTER);
+                        avatar.setBackground(glass(0xCC604E91,0xCC32718B,50));
+                        card.addView(avatar,new LinearLayout.LayoutParams(dp(44),dp(44)));
+                        LinearLayout details=new LinearLayout(this);details.setOrientation(LinearLayout.VERTICAL);
+                        LinearLayout.LayoutParams dp=new LinearLayout.LayoutParams(0,-2,1);dp.leftMargin=dp(11);card.addView(details,dp);
+                        details.addView(label("@"+name,14,WHITE,true));
+                        add(details,label(tx("Начать личный диалог","Start a private chat"),10,MUTED,false),3);
+                        card.addView(label("›",22,CYAN,false));
+                        card.setOnClickListener(v->startDirectChat(id,name));
+                        count++;
+                    }
+                    statusLine.setText(count==0?tx("Никого не нашли. Проверь юзернейм.","No users found. Check the username."):tx("Найдено: ","Found: ")+count);
+                });
+            } catch(Exception e) {
+                runOnUiThread(()->{if("user_search".equals(currentScreen))statusLine.setText(message(e));if(isUnauthorized(e))handleSessionFailure(e);});
+            }
+        });
+    }
+
+    private void startDirectChat(String userId,String usernameValue) {
+        showStatus(tx("Создаём диалог…","Creating conversation…"));
+        io.execute(()->{
+            try {
+                JSONObject body=new JSONObject();body.put("kind","direct");
+                JSONArray members=new JSONArray();members.put(userId);body.put("members",members);
+                JSONObject result=request("POST","/v1/conversations",body,sessionToken());
+                String id=result.optString("id","");
+                runOnUiThread(()->{
+                    if(id.isEmpty()){showStatus(tx("Сервер не вернул ID диалога.","Server did not return a conversation ID."));return;}
+                    chatsLoaded=false;
+                    openConversation(id,"@"+usernameValue,"direct");
+                });
+            } catch(Exception e) {
+                runOnUiThread(()->{showStatus(message(e));if(isUnauthorized(e))handleSessionFailure(e);});
+            }
+        });
+    }
+
+    private void showForwardPicker() {
+        if(selectedMessageIds.isEmpty()||conversationMessageList==null)return;
+        ArrayList<JSONObject> targets=new ArrayList<>();
+        ArrayList<String> labels=new ArrayList<>();
+        for(int i=0;i<cachedChats.length();i++){
+            JSONObject chat=cachedChats.optJSONObject(i);if(chat==null)continue;
+            String id=chat.optString("id","");
+            if(id.isEmpty()||id.equals(activeConversationId)||!"direct".equals(chat.optString("kind","")))continue;
+            String title=chat.optString("title","");
+            if(title==null||title.trim().isEmpty()||"null".equalsIgnoreCase(title.trim()))title=tx("Личный чат","Private chat");
+            targets.add(chat);labels.add(title);
+        }
+        if(targets.isEmpty()){
+            android.widget.Toast.makeText(this,tx("Нет других личных диалогов для пересылки.","No other private chats available to forward to."),android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(tx("Переслать в…","Forward to…"))
+                .setItems(labels.toArray(new String[0]),(dialog,which)->{
+                    if(which>=0&&which<targets.size())forwardSelectedMessagesTo(targets.get(which).optString("id",""));
+                }).setNegativeButton(tx("ОТМЕНА","CANCEL"),null).show();
+    }
+
+    private void forwardSelectedMessagesTo(String destinationId) {
+        if(destinationId==null||destinationId.isEmpty()||selectedMessageIds.isEmpty())return;
+        ArrayList<String> texts=new ArrayList<>();
+        for(int i=0;i<conversationMessageList.getChildCount();i++){
+            View row=conversationMessageList.getChildAt(i);Object tag=row.getTag();
+            if(tag instanceof JSONObject){
+                JSONObject item=(JSONObject)tag;
+                if(selectedMessageIds.contains(item.optString("id",""))){
+                    String value=item.optString("text","");
+                    if(!value.isEmpty())texts.add(value);
+                }
+            }
+        }
+        if(texts.isEmpty())return;
+        updateMessageSelectionUi();
+        if(conversationMessageStatus!=null)conversationMessageStatus.setText(tx("Пересылаем сообщения…","Forwarding messages…"));
+        io.execute(()->{
+            int sent=0;String failure=null;
+            try{
+                for(String text:texts){sendEncryptedTextToConversation(destinationId,text);sent++;}
+            }catch(Exception e){failure=message(e);}
+            final int sentCount=sent;final String error=failure;
+            runOnUiThread(()->{
+                if(error==null){
+                    clearMessageSelection();
+                    if(conversationMessageStatus!=null)conversationMessageStatus.setText(tx("Переслано сообщений: ","Messages forwarded: ")+sentCount);
+                    android.widget.Toast.makeText(this,tx("Сообщения пересланы","Messages forwarded"),android.widget.Toast.LENGTH_SHORT).show();
+                }else{
+                    if(conversationMessageStatus!=null)conversationMessageStatus.setText(tx("Переслано: ","Forwarded: ")+sentCount+" · "+error);
+                }
+            });
+        });
+    }
+
+    private void sendEncryptedTextToConversation(String conversationId,String messageText)throws Exception {
+        String token=sessionToken();
+        JSONObject me=request("GET","/v1/me",null,token);
+        String myId=me.optString("id",""),myDeviceId=stableDeviceId();
+        JSONObject membersResponse=request("GET","/v1/conversations/"+conversationId+"/members",null,token);
+        JSONArray members=membersResponse.optJSONArray("members");
+        String peerId="";
+        if(members!=null)for(int i=0;i<members.length();i++){
+            JSONObject member=members.optJSONObject(i);
+            if(member!=null&&!myId.equals(member.optString("userId",""))){
+                if(!peerId.isEmpty())throw new GeneralSecurityException("Forward target is not a one-to-one chat.");
+                peerId=member.optString("userId","");
+            }
+        }
+        if(peerId.isEmpty())throw new GeneralSecurityException("Нельзя переслать в личное пространство без собеседника.");
+        List<PreKeyApiClient.DeviceBundle> devices=PreKeyApiClient.fetchDeviceBundles(API,conversationId,peerId,token);
+        if(devices.isEmpty()||devices.size()>3)throw new GeneralSecurityException("У получателя нет доступных ключей устройства.");
+        JSONArray envelopes=new JSONArray();
+        ArrayList<String> claimKeys=new ArrayList<>();
+        for(PreKeyApiClient.DeviceBundle device:devices){
+            String pinned=prefs.getString(trustedDevicePrefKey(device.accountId,device.deviceId),"");
+            if(pinned.isEmpty()||!pinned.equals(device.identityFingerprint))
+                throw new GeneralSecurityException("Сначала подтверди отпечаток устройства получателя.");
+            PreKeyApiClient.TrustedDeviceBundle trusted=device.verifyAndTrust(pinned,System.currentTimeMillis()/1000L);
+            if(trusted==null)throw new GeneralSecurityException("Ключ устройства получателя недействителен.");
+            String claimKey=pendingClaimKey(conversationId,device.deviceId);
+            String requestId=prefs.getString(claimKey,null);
+            if(requestId==null){requestId=UUID.randomUUID().toString();if(!prefs.edit().putString(claimKey,requestId).commit())throw new GeneralSecurityException("Не удалось сохранить запрос ключа.");}
+            claimKeys.add(claimKey);
+            PreKeyApiClient.Claim claim=PreKeyApiClient.claim(API,conversationId,trusted,myDeviceId,requestId,token);
+            if(claim.oneTimePreKey==null)throw new GeneralSecurityException("У получателя закончились одноразовые ключи.");
+            envelopes.put(KchMessageEnvelope.encrypt(messageText,conversationId,myId,myDeviceId,
+                    device.accountId,device.deviceId,claim.oneTimePreKey.keyId,claim.oneTimePreKey.getPublicKeyEncoded()));
+        }
+        JSONObject packet=new JSONObject();packet.put("v",1);packet.put("envelopes",envelopes);
+        JSONObject body=new JSONObject();body.put("ciphertext",packet.toString());body.put("clientMessageId",UUID.randomUUID().toString());
+        JSONObject sent=request("POST","/v1/conversations/"+conversationId+"/messages",body,token);
+        JSONObject cached=new JSONObject();cached.put("id",sent.optString("id",""));cached.put("text",messageText);
+        cached.put("senderUserId",myId);cached.put("createdAt",sent.optLong("createdAt",System.currentTimeMillis()/1000L));
+        LocalMessageCache.put(this,conversationId,cached);
+        SharedPreferences.Editor editor=prefs.edit();for(String key:claimKeys)editor.remove(key);editor.apply();
     }
 
     private void openConversation(String id,String title,String kind) {
