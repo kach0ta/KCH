@@ -76,6 +76,7 @@ public final class MainActivity extends Activity {
     private TextView conversationSelectionCount;
     private LinearLayout conversationMessageComposer;
     private static final int PICK_AVATAR=701;
+    private static final int PICK_PLUGIN=702;
     private JSONObject myProfile=new JSONObject();
     private String currentScreen="auth";
     private String activeSelfConversationId="";
@@ -1472,11 +1473,105 @@ public final class MainActivity extends Activity {
         LinearLayout card=panel();add(root,card,8);
         add(card,label(tx("РАСШИРЕНИЯ K.C.H.","K.C.H. EXTENSIONS"),10,ACID,true),3);
         add(card,label(tx("Менеджер плагинов","Plugin manager"),20,WHITE,true),7);
-        add(card,label(tx("Система загрузки находится в разработке. Плагины будут устанавливаться отдельными пакетами с проверкой подписи, явным списком разрешений и изоляцией от ключей E2EE. Неподписанный исполняемый код запускаться не будет.","Plugin loading is under development. Extensions will use separate packages, signature verification, explicit permissions and isolation from E2EE keys. Unsigned executable code will not be run."),12,MUTED,false),10);
-        add(card,label(tx("Пока установленных плагинов нет.","No plugins installed yet."),12,CYAN,false),8);
+        add(card,label(tx("Загружай пакеты расширений .kchplugin. Текущая версия поддерживает декларативные плагины с HTTPS-действиями, без запуска стороннего исполняемого кода и доступа к ключам E2EE.","Import .kchplugin extension packages. This version supports declarative plugins with HTTPS actions only. It does not execute third-party code or expose E2EE keys."),12,MUTED,false),10);
+        Button install=button(tx("ЗАГРУЗИТЬ ПЛАГИН","IMPORT PLUGIN"),PURPLE,WHITE);
+        add(card,install,8);
+        install.setOnClickListener(v->{
+            Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            pick.setType("application/json");
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(pick,PICK_PLUGIN);
+        });
+        JSONArray plugins;
+        try{plugins=new JSONArray(prefs.getString("plugins_json","[]"));}catch(Exception e){plugins=new JSONArray();}
+        add(card,label(tx("УСТАНОВЛЕНО: ","INSTALLED: ")+plugins.length(),10,ACID,true),12);
+        for(int i=0;i<plugins.length();i++){
+            JSONObject plugin=plugins.optJSONObject(i);if(plugin==null)continue;
+            LinearLayout item=panel();add(card,item,7);
+            add(item,label(plugin.optString("name","Plugin"),15,WHITE,true),2);
+            add(item,label(plugin.optString("pluginVersion","1.0")+" · "+plugin.optString("description",""),11,MUTED,false),5);
+            JSONArray actions=plugin.optJSONArray("actions");
+            if(actions!=null)for(int j=0;j<actions.length();j++){
+                JSONObject action=actions.optJSONObject(j);if(action==null)continue;
+                String url=action.optString("url","");
+                String actionLabel=action.optString("label",tx("ОТКРЫТЬ","OPEN"));
+                Button open=button(actionLabel,PANEL2,CYAN);add(item,open,5);
+                open.setOnClickListener(v->{
+                    try{
+                        android.net.Uri uri=android.net.Uri.parse(url);
+                        if(!"https".equalsIgnoreCase(uri.getScheme())||uri.getHost()==null)
+                            throw new IllegalArgumentException("Only HTTPS plugin actions are allowed");
+                        startActivity(new Intent(Intent.ACTION_VIEW,uri));
+                    }catch(Exception e){android.widget.Toast.makeText(this,tx("Не удалось открыть действие плагина.","Could not open plugin action."),android.widget.Toast.LENGTH_SHORT).show();}
+                });
+            }
+            Button remove=button(tx("УДАЛИТЬ ПЛАГИН","REMOVE PLUGIN"),0xFF6B344A,WHITE);add(item,remove,5);
+            final String pluginId=plugin.optString("id","");
+            remove.setOnClickListener(v->removePlugin(pluginId));
+        }
         Button back=button(tx("НАЗАД К НАСТРОЙКАМ","BACK TO SETTINGS"),PANEL2,WHITE);
         add(card,back,12);back.setOnClickListener(v->showSettings());
         footer();
+    }
+
+    private void removePlugin(String pluginId) {
+        try{
+            JSONArray current=new JSONArray(prefs.getString("plugins_json","[]"));
+            JSONArray next=new JSONArray();
+            for(int i=0;i<current.length();i++){
+                JSONObject item=current.optJSONObject(i);
+                if(item!=null&&!pluginId.equals(item.optString("id","")))next.put(item);
+            }
+            prefs.edit().putString("plugins_json",next.toString()).apply();
+        }catch(Exception ignored){}
+        showPluginsInfo();
+    }
+
+    private void installPluginPackage(android.net.Uri uri) {
+        try(InputStream in=getContentResolver().openInputStream(uri)){
+            byte[] bytes=readLimited(in,64*1024);
+            JSONObject plugin=new JSONObject(new String(bytes,StandardCharsets.UTF_8));
+            if(!"kch-plugin".equals(plugin.optString("format",""))||plugin.optInt("formatVersion",0)!=1)
+                throw new GeneralSecurityException("Unsupported KCH plugin format");
+            String id=plugin.optString("id","");
+            String name=plugin.optString("name","").trim();
+            String version=plugin.optString("pluginVersion","1.0");
+            String description=plugin.optString("description","");
+            if(!id.matches("[a-zA-Z0-9][a-zA-Z0-9._-]{2,63}")||name.isEmpty()||name.length()>48||
+                    version.length()>24||description.length()>240)
+                throw new GeneralSecurityException("Plugin metadata is invalid");
+            JSONArray actions=plugin.optJSONArray("actions");
+            if(actions==null||actions.length()>8)throw new GeneralSecurityException("Plugin actions are invalid");
+            JSONArray cleanActions=new JSONArray();
+            for(int i=0;i<actions.length();i++){
+                JSONObject action=actions.optJSONObject(i);
+                if(action==null)throw new GeneralSecurityException("Invalid plugin action");
+                String label=action.optString("label","").trim();
+                String url=action.optString("url","");
+                android.net.Uri parsed=android.net.Uri.parse(url);
+                if(label.isEmpty()||label.length()>32||!"https".equalsIgnoreCase(parsed.getScheme())||parsed.getHost()==null)
+                    throw new GeneralSecurityException("Plugin action must use a valid HTTPS URL and short label");
+                JSONObject clean=new JSONObject();clean.put("label",label);clean.put("url",parsed.toString());cleanActions.put(clean);
+            }
+            JSONObject clean=new JSONObject();
+            clean.put("format","kch-plugin");clean.put("formatVersion",1);clean.put("id",id);
+            clean.put("name",name);clean.put("pluginVersion",version);clean.put("description",description);
+            clean.put("actions",cleanActions);
+            JSONArray current=new JSONArray(prefs.getString("plugins_json","[]"));
+            JSONArray next=new JSONArray();boolean replaced=false;
+            for(int i=0;i<current.length();i++){
+                JSONObject old=current.optJSONObject(i);
+                if(old==null)continue;
+                if(id.equals(old.optString("id",""))){if(!replaced){next.put(clean);replaced=true;}}
+                else next.put(old);
+            }
+            if(!replaced)next.put(clean);
+            prefs.edit().putString("plugins_json",next.toString()).apply();
+            android.widget.Toast.makeText(this,tx("Плагин загружен.","Plugin imported."),android.widget.Toast.LENGTH_SHORT).show();
+            showPluginsInfo();
+        }catch(Exception e){
+            android.widget.Toast.makeText(this,tx("Не удалось загрузить плагин: ","Plugin import failed: ")+message(e),android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     private void showAppearance() {
@@ -1856,6 +1951,10 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int requestCode,int resultCode,Intent data) {
+        if(requestCode==PICK_PLUGIN&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){
+            installPluginPackage(data.getData());
+            return;
+        }
         super.onActivityResult(requestCode,resultCode,data);
         if(requestCode==PICK_AVATAR&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){
             io.execute(()->{
