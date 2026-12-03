@@ -444,7 +444,9 @@ public final class MainActivity extends Activity {
         if("chats".equals(selectedTab)){
             if(chatSelectionMode) addSelectionToolbar();
             addRestoreHiddenChats();
-            addFavoritesChatCard();
+            boolean hasSavedMessages=false;
+            for(int i=0;i<cachedChats.length();i++){JSONObject saved=cachedChats.optJSONObject(i);if(saved!=null&&"Избранное".equals(saved.optString("title","")))hasSavedMessages=true;}
+            if(!hasSavedMessages)addFavoritesChatCard();
             if(cachedChats.length()==0){
                 emptyState(tx("Здесь появятся твои чаты","Your chats will appear here"),
                         tx("Начни с Избранного или создай новый диалог.","Start with Saved Messages or create a conversation."));
@@ -516,7 +518,7 @@ public final class MainActivity extends Activity {
         }
         card.setTag(id);
         card.setOnLongClickListener(v->{if(!chatSelectionMode){chatSelectionMode=true;selectedChats.clear();}toggleChatSelection(id);return true;});
-        card.setOnClickListener(v->{if(chatSelectionMode)toggleChatSelection(id);else openConversation(id,title,kind);});
+        card.setOnClickListener(v->{if(chatSelectionMode)toggleChatSelection(id);else if("Избранное".equals(title))openSelfChat();else openConversation(id,title,kind);});
     }
 
     private void toggleChatSelection(String id) {
