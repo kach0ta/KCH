@@ -86,6 +86,7 @@ public final class MainActivity extends Activity {
     private TextView conversationMessageStatus;
     private ScrollView conversationMessageScroll;
     private boolean conversationSending=false;
+    private String conversationSendToken="";
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -112,6 +113,7 @@ public final class MainActivity extends Activity {
             conversationMessageList=null;conversationMessageInput=null;
             conversationMessageStatus=null;conversationMessageScroll=null;
             conversationSending=false;
+            conversationSendToken="";
             renderHome();
             return;
         }
@@ -605,6 +607,7 @@ public final class MainActivity extends Activity {
             conversationMessageList=null;conversationMessageInput=null;
             conversationMessageStatus=null;conversationMessageScroll=null;
             conversationSending=false;
+            conversationSendToken="";
             renderHome();
         });
         footer();
@@ -759,8 +762,13 @@ public final class MainActivity extends Activity {
         }
         final String clientMessageId=pendingId;
         final String messageText=plain;
+        final EditText targetInput=conversationMessageInput;
+        final LinearLayout targetList=conversationMessageList;
+        final TextView targetStatus=conversationMessageStatus;
         conversationSending=true;
-        conversationMessageInput.setEnabled(false);
+        conversationSendToken=UUID.randomUUID().toString();
+        final String sendToken=conversationSendToken;
+        targetInput.setEnabled(false);
         conversationMessageStatus.setText("Проверяем устройства и создаём зашифрованные конверты…");
         io.execute(()->{
             ArrayList<String> claimKeys=new ArrayList<>();
@@ -834,18 +842,19 @@ public final class MainActivity extends Activity {
                 for(String key:claimKeys)editor.remove(key);
                 editor.commit();
                 runOnUiThread(()->{
-                    conversationSending=false;
-                    if(conversationMessageInput!=null){
-                        conversationMessageInput.setText("");
-                        conversationMessageInput.setEnabled(true);
+                    if(sendToken.equals(conversationSendToken))conversationSending=false;
+                    if(targetInput!=null){
+                        targetInput.setText("");
+                        targetInput.setEnabled(true);
                     }
-                    loadConversationMessages(conversationId,conversationMessageList,conversationMessageStatus);
+                    if(targetList!=null&&targetStatus!=null)
+                        loadConversationMessages(conversationId,targetList,targetStatus);
                 });
             }catch(Exception e){
                 runOnUiThread(()->{
-                    conversationSending=false;
-                    if(conversationMessageInput!=null)conversationMessageInput.setEnabled(true);
-                    if(conversationMessageStatus!=null)conversationMessageStatus.setText(message(e));
+                    if(sendToken.equals(conversationSendToken))conversationSending=false;
+                    if(targetInput!=null)targetInput.setEnabled(true);
+                    if(targetStatus!=null)targetStatus.setText(message(e));
                     if(isUnauthorized(e))handleSessionFailure(e);
                 });
             }
