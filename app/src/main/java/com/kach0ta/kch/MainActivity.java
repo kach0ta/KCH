@@ -2367,7 +2367,13 @@ public final class MainActivity extends Activity {
         io.execute(()->{try{
             JSONObject body=new JSONObject();body.put("kind","direct");body.put("self",true);
             JSONObject result=request("POST","/v1/conversations",body,sessionToken());
-            runOnUiThread(()->showSelfChat(result.optString("id")));
+            String selfId=result.optString("id","");
+            runOnUiThread(()->{
+                boolean found=false;
+                for(int i=0;i<cachedChats.length();i++){JSONObject item=cachedChats.optJSONObject(i);if(item!=null&&selfId.equals(item.optString("id","")))found=true;}
+                if(!found&&!selfId.isEmpty())try{JSONObject saved=new JSONObject();saved.put("id",selfId);saved.put("kind","direct");saved.put("title","Избранное");saved.put("role","owner");cachedChats.put(saved);}catch(Exception ignored){}
+                showSelfChat(selfId);
+            });
         }catch(Exception e){runOnUiThread(()->{if(isUnauthorized(e)){prefs.edit().remove("token_enc").remove("token").apply();showRegistration();}else showStatus(message(e));});}});
     }
 
