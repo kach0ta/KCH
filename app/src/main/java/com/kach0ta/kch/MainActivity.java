@@ -145,6 +145,9 @@ public final class MainActivity extends Activity {
             frame.addView(snow,new FrameLayout.LayoutParams(-1,-1));
         }
         setContentView(frame);
+        frame.setAlpha(0f);
+        frame.setTranslationY(dp(7));
+        frame.animate().alpha(1f).translationY(0f).setDuration(190).start();
         TextView section=label(subtitle,10,ACID,true);
         section.setLetterSpacing(.12f);
         add(root,section,18);
