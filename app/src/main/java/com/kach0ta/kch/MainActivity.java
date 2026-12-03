@@ -984,6 +984,7 @@ public final class MainActivity extends Activity {
             setWillNotDraw(false);
             setClickable(false);
             snowPaint.setColor(Color.WHITE);
+            snowPaint.setAlpha(170);
             snowPaint.setStyle(Paint.Style.FILL);
         }
         @Override protected void onSizeChanged(int w,int h,int oldw,int oldh) {
@@ -991,9 +992,10 @@ public final class MainActivity extends Activity {
             for(int i=0;i<x.length;i++) {
                 x[i]=random.nextFloat()*Math.max(1,w);
                 y[i]=random.nextFloat()*Math.max(1,h);
-                speed[i]=dp(1)+random.nextFloat()*dp(2.1f);
-                radius[i]=dp(0.7f)+random.nextFloat()*dp(1.5f);
-                drift[i]=(random.nextFloat()-.5f)*dp(0.8f);
+                float density=getResources().getDisplayMetrics().density;
+                speed[i]=dp(1)+random.nextFloat()*dp(2);
+                radius[i]=(0.7f+random.nextFloat()*1.5f)*density;
+                drift[i]=(random.nextFloat()-.5f)*0.8f*density;
             }
             initialized=true;
         }
