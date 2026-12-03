@@ -53,6 +53,28 @@ public final class SignedPreKeyBundle {
                 expiresAtEpochSeconds, encoded, signed);
     }
 
+    /** Restores the exact persisted signature without re-signing the same key. */
+    public static SignedPreKeyBundle restore(String accountId, String deviceId,
+                                             String keyId, long expiresAtEpochSeconds,
+                                             byte[] encodedPublicKey, byte[] signature,
+                                             byte[] trustedIdentityPublicKey)
+            throws GeneralSecurityException {
+        validateFields(accountId, deviceId, keyId, expiresAtEpochSeconds);
+        if (encodedPublicKey == null || encodedPublicKey.length == 0 ||
+                encodedPublicKey.length > MAX_PUBLIC_KEY_BYTES ||
+                signature == null || signature.length == 0 ||
+                signature.length > MAX_SIGNATURE_BYTES) {
+            throw new GeneralSecurityException("Invalid stored signed prekey");
+        }
+        CryptoPrimitives.decodePublicKey(encodedPublicKey);
+        byte[] payload=canonicalPayload(accountId,deviceId,keyId,
+                expiresAtEpochSeconds,encodedPublicKey);
+        if(!DeviceIdentity.verify(trustedIdentityPublicKey,SIGNATURE_PURPOSE,payload,signature))
+            throw new GeneralSecurityException("Stored signed prekey signature is invalid");
+        return new SignedPreKeyBundle(accountId,deviceId,keyId,
+                expiresAtEpochSeconds,encodedPublicKey,signature);
+    }
+
     /**
      * Verifies the identity signature and P-256 key encoding.
      * The identity key itself must already be trusted via out-of-band
