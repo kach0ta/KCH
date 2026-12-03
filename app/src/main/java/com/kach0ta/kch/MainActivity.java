@@ -1018,7 +1018,7 @@ public final class MainActivity extends Activity {
 
     private JSONObject request(String method,String path,JSONObject body,String token)throws Exception {
         HttpURLConnection c=(HttpURLConnection)new URL(API+path).openConnection();
-        c.setRequestMethod(method);c.setConnectTimeout(12000);c.setReadTimeout(12000);
+        c.setRequestMethod(method);c.setConnectTimeout(5000);c.setReadTimeout(5000);
         c.setRequestProperty("Accept","application/json");
         if(token!=null)c.setRequestProperty("Authorization","Bearer "+token);
         if(body!=null){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");try(OutputStream o=c.getOutputStream()){o.write(body.toString().getBytes(StandardCharsets.UTF_8));}}
@@ -1064,7 +1064,7 @@ public final class MainActivity extends Activity {
         if(m.contains("invalid_credentials"))return "Неверный ник или пароль.";
         if(m.contains("unauthorized")||m.contains("session_expired")||m.contains("token_expired")||m.contains("invalid_session"))return "Сессия завершилась. Войди снова.";
         if(m.contains("server_sleeping")||m.contains("http 502")||m.contains("http 503")||m.contains("http 504")||m.contains("sockettimeoutexception")||m.contains("read timed out"))return "Сервер уснул. Подождите около 10 секунд и перейдите.";
-        if(m.contains("timeout")||m.contains("failed to connect")||m.contains("Unable to resolve host"))return "Нет соединения с сервером. Проверь интернет.";
+        if(m.contains("timeout")||m.contains("failed to connect")||m.contains("Unable to resolve host")||m.contains("network is unreachable"))return "Не удалось подключиться к серверу за 5 секунд. Возможно, мешает VPN или есть проблемы с интернетом.";
         if(m.contains("username_too_short"))return "Юзернейм слишком короткий.";
         if(m.contains("username_too_long"))return "Юзернейм слишком длинный.";
         if(m.contains("username_invalid_characters"))return "В юзернейме разрешены только английские буквы, цифры и _.";
