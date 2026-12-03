@@ -116,6 +116,7 @@ public final class MainActivity extends Activity {
             conversationMessageStatus=null;conversationMessageScroll=null;
             conversationSending=false;
             conversationSendToken="";
+            queuedConversationChunks=null;queuedConversationChunkIndex=0;
             renderHome();
             return;
         }
@@ -609,7 +610,7 @@ public final class MainActivity extends Activity {
         conversationMessageList=new LinearLayout(this);
         conversationMessageList.setOrientation(LinearLayout.VERTICAL);
         conversationMessageScroll.addView(conversationMessageList);
-        messagesCard.addView(conversationMessageScroll,new LinearLayout.LayoutParams(-1,dp(220)));
+        messagesCard.addView(conversationMessageScroll,new LinearLayout.LayoutParams(-1,dp(340)));
         LinearLayout composer=new LinearLayout(this);
         composer.setOrientation(LinearLayout.HORIZONTAL);
         composer.setGravity(Gravity.CENTER_VERTICAL);
@@ -630,6 +631,7 @@ public final class MainActivity extends Activity {
             conversationMessageStatus=null;conversationMessageScroll=null;
             conversationSending=false;
             conversationSendToken="";
+            queuedConversationChunks=null;queuedConversationChunkIndex=0;
             renderHome();
         });
         footer();
