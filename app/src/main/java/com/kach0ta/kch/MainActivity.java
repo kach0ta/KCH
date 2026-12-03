@@ -791,7 +791,7 @@ public final class MainActivity extends Activity {
             try{
                 for(JSONObject item:selectedItems){
                     String sourceId=item.optString("id",UUID.randomUUID().toString());
-                    String forwarded="↪ Переслано из «"+activeConversationTitle+"»:\\n"+item.optString("text","");
+                    String forwarded="↪ Переслано из «"+activeConversationTitle+"»:\n"+item.optString("text","");
                     sendEncryptedTextToConversation(destinationId,forwarded,sourceId);sent++;
                 }
             }catch(Exception e){failure=message(e);}
