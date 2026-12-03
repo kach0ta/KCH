@@ -1031,22 +1031,27 @@ public final class MainActivity extends Activity {
         JSONObject envelope=new JSONObject(encodedEnvelope);
         String senderDeviceId=envelope.optString("senderDeviceId","");
         String prekeyId=envelope.optString("recipientPreKeyId","");
-        PreKeyApiClient.DeviceBundle sender=null;
-        for(PreKeyApiClient.DeviceBundle candidate:ownerDevices){
-            if(candidate.deviceId.equals(senderDeviceId)){sender=candidate;break;}
-        }
-        if(sender==null)return null;
         String pinned=prefs.getString(trustedDevicePrefKey(ownerId,senderDeviceId),"");
-        if(pinned.isEmpty()||!pinned.equals(sender.identityFingerprint))return null;
-        PreKeyApiClient.TrustedDeviceBundle trusted=sender.verifyAndTrust(
-                pinned,System.currentTimeMillis()/1000L);
-        if(trusted==null)return null;
+        byte[] senderIdentity=loadTrustedIdentityPublicKey(ownerId,senderDeviceId);
+        if(senderIdentity==null){
+            for(PreKeyApiClient.DeviceBundle candidate:ownerDevices){
+                if(ownerId.equals(candidate.accountId)&&candidate.deviceId.equals(senderDeviceId)&&
+                        pinned.equals(candidate.identityFingerprint)&&
+                        pinned.equals(DeviceIdentity.fingerprint(candidate.getIdentityPublicKey()))){
+                    senderIdentity=candidate.getIdentityPublicKey();
+                    prefs.edit().putString(trustedIdentityPrefKey(ownerId,senderDeviceId),
+                            Base64.encodeToString(senderIdentity,Base64.NO_WRAP)).apply();
+                    break;
+                }
+            }
+        }
+        if(senderIdentity==null||pinned.isEmpty())return null;
         LocalPreKeyStore.StoredPreKey local=LocalPreKeyStore.loadExisting(
                 this,myId,ownDeviceId,prekeyId);
         String aadConversation="KCH-AVATAR-KEY-"+ownerId+"-"+version;
         String encodedKey=KchMessageEnvelope.decrypt(envelope,aadConversation,
                 ownerId,senderDeviceId,myId,ownDeviceId,prekeyId,
-                local.keyPair.getPrivate(),trusted.getIdentityPublicKey());
+                local.keyPair.getPrivate(),senderIdentity);
         byte[] contentKey;
         try{contentKey=Base64.decode(encodedKey,Base64.NO_WRAP);}
         catch(IllegalArgumentException e){throw new GeneralSecurityException("Avatar key encoding is invalid",e);}
