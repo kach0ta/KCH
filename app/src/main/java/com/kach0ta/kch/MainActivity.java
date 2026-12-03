@@ -769,24 +769,28 @@ public final class MainActivity extends Activity {
 
     private void forwardSelectedMessagesTo(String destinationId) {
         if(destinationId==null||destinationId.isEmpty()||selectedMessageIds.isEmpty())return;
-        ArrayList<String> texts=new ArrayList<>();
+        ArrayList<JSONObject> selectedItems=new ArrayList<>();
         for(int i=0;i<conversationMessageList.getChildCount();i++){
             View row=conversationMessageList.getChildAt(i);Object tag=row.getTag();
             if(tag instanceof JSONObject){
                 JSONObject item=(JSONObject)tag;
                 if(selectedMessageIds.contains(item.optString("id",""))){
                     String value=item.optString("text","");
-                    if(!value.isEmpty())texts.add(value);
+                    if(!value.isEmpty())selectedItems.add(item);
                 }
             }
         }
-        if(texts.isEmpty())return;
+        if(selectedItems.isEmpty())return;
         updateMessageSelectionUi();
         if(conversationMessageStatus!=null)conversationMessageStatus.setText(tx("Пересылаем сообщения…","Forwarding messages…"));
         io.execute(()->{
             int sent=0;String failure=null;
             try{
-                for(String text:texts){sendEncryptedTextToConversation(destinationId,text);sent++;}
+                for(JSONObject item:selectedItems){
+                    String sourceId=item.optString("id",UUID.randomUUID().toString());
+                    String forwarded="↪ Переслано из «"+activeConversationTitle+"»:\\n"+item.optString("text","");
+                    sendEncryptedTextToConversation(destinationId,forwarded,sourceId);sent++;
+                }
             }catch(Exception e){failure=message(e);}
             final int sentCount=sent;final String error=failure;
             runOnUiThread(()->{
@@ -801,7 +805,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private void sendEncryptedTextToConversation(String conversationId,String messageText)throws Exception {
+    private void sendEncryptedTextToConversation(String conversationId,String messageText,String sourceMessageId)throws Exception {
         String token=sessionToken();
         JSONObject me=request("GET","/v1/me",null,token);
         String myId=me.optString("id",""),myDeviceId=stableDeviceId();
@@ -836,7 +840,9 @@ public final class MainActivity extends Activity {
                     device.accountId,device.deviceId,claim.oneTimePreKey.keyId,claim.oneTimePreKey.getPublicKeyEncoded()));
         }
         JSONObject packet=new JSONObject();packet.put("v",1);packet.put("envelopes",envelopes);
-        JSONObject body=new JSONObject();body.put("ciphertext",packet.toString());body.put("clientMessageId",UUID.randomUUID().toString());
+        JSONObject body=new JSONObject();body.put("ciphertext",packet.toString());
+        String stableId=UUID.nameUUIDFromBytes((conversationId+":"+sourceMessageId).getBytes(StandardCharsets.UTF_8)).toString();
+        body.put("clientMessageId",stableId);
         JSONObject sent=request("POST","/v1/conversations/"+conversationId+"/messages",body,token);
         JSONObject cached=new JSONObject();cached.put("id",sent.optString("id",""));cached.put("text",messageText);
         cached.put("senderUserId",myId);cached.put("createdAt",sent.optLong("createdAt",System.currentTimeMillis()/1000L));
