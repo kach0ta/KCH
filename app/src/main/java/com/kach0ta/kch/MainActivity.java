@@ -1033,7 +1033,7 @@ public final class MainActivity extends Activity {
         }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            if(!initialized||!prefs.getBoolean("snow_enabled",true))return;
+            if(!snowInitialized||!prefs.getBoolean("snow_enabled",true))return;
             float w=getWidth(),h=getHeight();long now=SystemClock.uptimeMillis();if(snowLastFrameTime==0)snowLastFrameTime=now;float dt=Math.min(0.05f,Math.max(0f,(now-snowLastFrameTime)/1000f));snowLastFrameTime=now;
             for(int i=0;i<FLAKE_COUNT;i++){canvas.drawCircle(snowX[i],snowY[i],snowRadius[i],snowPaint);snowY[i]+=snowSpeed[i]*dt;snowX[i]+=snowDrift[i]*dt;if(snowY[i]>h+dp(4)){snowY[i]=-dp(4);snowX[i]=snowRandom.nextFloat()*Math.max(1,w);}if(snowX[i]<-dp(4))snowX[i]=w+dp(4);if(snowX[i]>w+dp(4))snowX[i]=-dp(4);}
             postInvalidateDelayed(16);
