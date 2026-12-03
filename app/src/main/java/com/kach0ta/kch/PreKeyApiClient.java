@@ -39,7 +39,7 @@ public final class PreKeyApiClient {
         public final String accountId;
         public final String deviceId;
         public final String identityFingerprint;
-        public final byte[] identityPublicKey;
+        private final byte[] identityPublicKey;
         public final SignedPreKeyBundle signedPreKey;
         public final int availableOneTimePreKeys;
 
@@ -52,6 +52,8 @@ public final class PreKeyApiClient {
             this.signedPreKey = signed;
             this.availableOneTimePreKeys = available;
         }
+
+        public byte[] getIdentityPublicKey() { return identityPublicKey.clone(); }
 
         /**
          * Verifies the server fingerprint, the caller-confirmed fingerprint,
@@ -98,11 +100,7 @@ public final class PreKeyApiClient {
             if (oneTimePreKey == null) return true;
             if (!targetUserId.equals(oneTimePreKey.accountId) ||
                     !targetDeviceId.equals(oneTimePreKey.deviceId)) return false;
-            byte[] transcript = OneTimePreKeyBundle.canonicalPayload(
-                    oneTimePreKey.accountId, oneTimePreKey.deviceId,
-                    oneTimePreKey.keyId, oneTimePreKey.getPublicKeyEncoded());
-            return DeviceIdentity.verify(trustedDevice.identityPublicKey,
-                    "ONE-TIME-PREKEY-V1", transcript, oneTimePreKey.getSignature());
+            return oneTimePreKey.verify(trustedDevice.identityPublicKey);
         }
     }
 
