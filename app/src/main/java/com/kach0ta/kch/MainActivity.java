@@ -12,6 +12,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodManager;
@@ -55,6 +56,9 @@ public final class MainActivity extends Activity {
     private EditText username,password;
     private TextView status;
     private JSONArray cachedChats=new JSONArray();
+    private boolean chatsLoaded=false, chatsLoading=false;
+    private final Set<String> selectedChats=new HashSet<>();
+    private boolean chatSelectionMode=false;
     private String selectedTab="chats";
     private static final int PICK_AVATAR=701;
     private JSONObject myProfile=new JSONObject();
@@ -295,6 +299,9 @@ public final class MainActivity extends Activity {
     }
 
     private void loadChats() {
+        if(chatsLoaded && !chatsLoading) { renderHome(); return; }
+        if(chatsLoading) return;
+        chatsLoading=true;
         base("ТВОЁ ПРОСТРАНСТВО");
         add(root,label("Загружаем твои диалоги…",14,MUTED,false),14);
         io.execute(()->{
@@ -309,9 +316,10 @@ public final class MainActivity extends Activity {
                 }
                 JSONObject data=request("GET","/v1/conversations",null,authToken);
                 JSONArray chats=data.optJSONArray("conversations");
-                runOnUiThread(()->{cachedChats=chats==null?new JSONArray():chats;renderHome();});
+                runOnUiThread(()->{cachedChats=chats==null?new JSONArray():chats;chatsLoaded=true;chatsLoading=false;renderHome();});
             }catch(Exception e){
                 runOnUiThread(()->{
+                    chatsLoading=false;
                     if(isUnauthorized(e)){prefs.edit().remove("token_enc").remove("token").apply();showRegistration();}
                     else{
                         boolean sleeping=isServerSleeping(e);
@@ -376,14 +384,17 @@ public final class MainActivity extends Activity {
         content.removeAllViews();
         if("chats".equals(selectedTab)){
             add(content,label("ПОСЛЕДНИЕ ДИАЛОГИ",10,MUTED,true),0);
-            add(content,label("Удерживай чат, чтобы закрепить его вверху списка.",10,MUTED,false),4);
+            if(chatSelectionMode) addSelectionToolbar();
+            else add(content,label("Удерживай чат, чтобы выбрать несколько диалогов.",10,MUTED,false),4);
             addFavoritesChatCard();
             if(cachedChats.length()==0){emptyState("Пока тихо","Создай диалог, и он появится здесь.");return;}
             ArrayList<JSONObject> ordered=new ArrayList<>();
             for(int i=0;i<cachedChats.length();i++){JSONObject c=cachedChats.optJSONObject(i);if(c!=null)ordered.add(c);}
             Set<String> pinned=prefs.getStringSet("pinned_chats",new HashSet<>());
             Collections.sort(ordered,(a,b)->Boolean.compare(pinned.contains(b.optString("id")),pinned.contains(a.optString("id"))));
+            Set<String> hidden=prefs.getStringSet("hidden_chats",new HashSet<>());
             for(JSONObject c:ordered){
+                if(hidden.contains(c.optString("id"))) continue;
                 String kind=c.optString("kind","chat");
                 String title=c.optString("title","");
                 if(title.isEmpty())title=kind.equals("direct")?"Личный чат":kind.equals("group")?"Группа":"Приватный канал";
@@ -427,8 +438,25 @@ public final class MainActivity extends Activity {
         dp.leftMargin=dp(12);card.addView(details,dp);
         details.addView(label(title,15,WHITE,true));
         add(details,label(kind+"  ·  "+role,10,MUTED,false),4);
-        TextView arrow=label(prefs.getStringSet("pinned_chats",new HashSet<>()).contains(id)?"⌖":"›",22,CYAN,false);card.addView(arrow);
-        card.setOnLongClickListener(v->{Set<String> saved=new HashSet<>(prefs.getStringSet("pinned_chats",new HashSet<>()));if(saved.contains(id))saved.remove(id);else saved.add(id);prefs.edit().putStringSet("pinned_chats",saved).apply();renderHome();return true;});
+        boolean pinned=prefs.getStringSet("pinned_chats",new HashSet<>()).contains(id);
+        boolean selected=selectedChats.contains(id);
+        TextView arrow=label(selected?"✓":(pinned?"⌖":"›"),22,selected?ACID:CYAN,false);card.addView(arrow);
+        if(selected) card.setBackground(glass(0xDD35415D,0xDD3B345C,22));
+        card.setOnLongClickListener(v->{if(!chatSelectionMode){chatSelectionMode=true;selectedChats.clear();}toggleChatSelection(id);return true;});
+        card.setOnClickListener(v->{if(chatSelectionMode)toggleChatSelection(id);else showStatus("Открытие переписки подключим следующим этапом.");});
+    }
+
+    private void toggleChatSelection(String id) { if(selectedChats.contains(id))selectedChats.remove(id);else selectedChats.add(id);if(selectedChats.isEmpty())chatSelectionMode=false;renderHome(); }
+    private void clearChatSelection(){selectedChats.clear();chatSelectionMode=false;renderHome();}
+    private void addSelectionToolbar(){
+        LinearLayout bar=panel();add(content,bar,6);add(bar,label("Выбрано: "+selectedChats.size(),13,ACID,true),2);
+        LinearLayout actions=new LinearLayout(this);actions.setOrientation(0);add(bar,actions,8);
+        Button pin=button("ЗАКРЕПИТЬ",PANEL2,WHITE);actions.addView(pin,new LinearLayout.LayoutParams(0,dp(44),1));
+        Button remove=button("УДАЛИТЬ",0xFF6B344A,WHITE);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(0,dp(44),1);rp.leftMargin=dp(6);actions.addView(remove,rp);
+        Button cancel=button("ОТМЕНА",PANEL2,MUTED);add(bar,cancel,6);
+        pin.setOnClickListener(v->{Set<String> saved=new HashSet<>(prefs.getStringSet("pinned_chats",new HashSet<>()));saved.addAll(selectedChats);prefs.edit().putStringSet("pinned_chats",saved).apply();clearChatSelection();});
+        remove.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Удалить чаты?").setMessage("Диалоги будут скрыты из списка на этом устройстве. Серверная история пока не удаляется.").setNegativeButton("ОТМЕНА",(d,w)->{}).setPositiveButton("УДАЛИТЬ ИЗ СПИСКА",(d,w)->{Set<String> hidden=new HashSet<>(prefs.getStringSet("hidden_chats",new HashSet<>()));hidden.addAll(selectedChats);prefs.edit().putStringSet("hidden_chats",hidden).apply();clearChatSelection();}).show());
+        cancel.setOnClickListener(v->clearChatSelection());
     }
 
     private void emptyState(String title,String subtitle) {
@@ -447,7 +475,7 @@ public final class MainActivity extends Activity {
         add(card,label("Твои заметки",22,WHITE,true),2);
         add(card,label("Личный чат с самим собой. Здесь можно будет хранить ссылки, заметки и сообщения.",13,MUTED,false),8);
         add(card,label("Чат создан. Отправка сообщений появится после подключения защищённого обмена.",12,CYAN,false),14);
-        Button back=button("НАЗАД К ЧАТАМ",PURPLE,WHITE);add(card,back,18);back.setOnClickListener(v->loadChats());
+        Button back=button("НАЗАД К ЧАТАМ",PURPLE,WHITE);add(card,back,18);back.setOnClickListener(v->renderHome());
         footer();
     }
 
@@ -473,7 +501,6 @@ public final class MainActivity extends Activity {
         });
         settingsItem(panel,"ПРОВЕРКА","Ключ устройства, подписи и локальное хранение",this::showChecks);
         settingsItem(panel,"ТЕМЫ И ЯЗЫКИ","Оформление и язык приложения",this::showAppearance);
-        settingsItem(panel,"СНЕЖНАЯ АНИМАЦИЯ","Включение и выключение падающего снега",this::showSnowSettings);
         settingsItem(panel,"УВЕДОМЛЕНИЯ","Настройки оповещений",()->showSettingsInfo(
                 "УВЕДОМЛЕНИЯ","Раздел подготовлен. Управление уведомлениями добавим вместе с поддержкой уведомлений на сервере."));
         settingsItem(panel,"ПРИВАТНОСТЬ","Сессии и параметры конфиденциальности",()->showSettingsInfo(
@@ -512,6 +539,12 @@ public final class MainActivity extends Activity {
         add(card,label("Тёмная тема K.C.H.",17,WHITE,true),7);
         add(card,label("Чёрно-фиолетовая палитра с кислотно-зелёными акцентами и стеклянными элементами.",12,MUTED,false),5);
         add(card,label("Сейчас доступна одна тема. Переключение оформления добавим отдельно, чтобы не показывать неработающие переключатели.",11,MUTED,false),10);
+        add(card,label("ЭФФЕКТЫ",10,ACID,true),16);
+        boolean snowEnabled=prefs.getBoolean("snow_enabled",true);
+        add(card,label("Снег поверх интерфейса",14,WHITE,true),6);
+        add(card,label("Плавная непрерывная анимация. Отключение сохраняется между запусками.",11,MUTED,false),4);
+        Button snowToggle=button(snowEnabled?"ВЫКЛЮЧИТЬ СНЕГ":"ВКЛЮЧИТЬ СНЕГ",PURPLE,WHITE);add(card,snowToggle,8);
+        snowToggle.setOnClickListener(v->{prefs.edit().putBoolean("snow_enabled",!snowEnabled).apply();showAppearance();});
         add(card,label("ЯЗЫК",10,ACID,true),16);
         add(card,label("Русский",17,WHITE,true),7);
         add(card,label("Другие языки пока не подключены.",12,MUTED,false),5);
@@ -976,9 +1009,12 @@ public final class MainActivity extends Activity {
 
     private final class SnowfallView extends View {
         private final Paint snowPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Random random=new Random(0x4B4348);
-        private final float[] x=new float[42], y=new float[42], speed=new float[42], radius=new float[42], drift=new float[42];
-        private boolean initialized=false;
+        private static final int FLAKE_COUNT=42;
+        private static final float[] x=new float[FLAKE_COUNT], y=new float[FLAKE_COUNT], speed=new float[FLAKE_COUNT], radius=new float[FLAKE_COUNT], drift=new float[FLAKE_COUNT];
+        private static final Random random=new Random(0x4B4348);
+        private static boolean initialized=false;
+        private static int lastWidth=0,lastHeight=0;
+        private static long lastFrameTime=0;
         SnowfallView(Context context) {
             super(context);
             setWillNotDraw(false);
@@ -989,29 +1025,17 @@ public final class MainActivity extends Activity {
         }
         @Override protected void onSizeChanged(int w,int h,int oldw,int oldh) {
             super.onSizeChanged(w,h,oldw,oldh);
-            for(int i=0;i<x.length;i++) {
-                x[i]=random.nextFloat()*Math.max(1,w);
-                y[i]=random.nextFloat()*Math.max(1,h);
-                float density=getResources().getDisplayMetrics().density;
-                speed[i]=dp(1)+random.nextFloat()*dp(2);
-                radius[i]=(0.7f+random.nextFloat()*1.5f)*density;
-                drift[i]=(random.nextFloat()-.5f)*0.8f*density;
-            }
-            initialized=true;
+            float density=getResources().getDisplayMetrics().density;
+            if(!initialized){for(int i=0;i<x.length;i++){x[i]=random.nextFloat()*Math.max(1,w);y[i]=random.nextFloat()*Math.max(1,h);speed[i]=(18f+random.nextFloat()*28f)*density;radius[i]=(0.7f+random.nextFloat()*1.5f)*density;drift[i]=(random.nextFloat()-.5f)*14f*density;}initialized=true;}
+            else if(lastWidth>0&&lastHeight>0&&(lastWidth!=w||lastHeight!=h)){float sx=(float)w/lastWidth,sy=(float)h/lastHeight;for(int i=0;i<x.length;i++){x[i]*=sx;y[i]*=sy;}}
+            lastWidth=w;lastHeight=h;
         }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if(!initialized||!prefs.getBoolean("snow_enabled",true))return;
-            float w=getWidth(),h=getHeight();
-            for(int i=0;i<x.length;i++) {
-                canvas.drawCircle(x[i],y[i],radius[i],snowPaint);
-                y[i]+=speed[i];
-                x[i]+=drift[i];
-                if(y[i]>h+dp(4)){y[i]=-dp(4);x[i]=random.nextFloat()*Math.max(1,w);}
-                if(x[i]<-dp(4))x[i]=w+dp(4);
-                if(x[i]>w+dp(4))x[i]=-dp(4);
-            }
-            postInvalidateDelayed(42);
+            float w=getWidth(),h=getHeight();long now=SystemClock.uptimeMillis();if(lastFrameTime==0)lastFrameTime=now;float dt=Math.min(0.05f,Math.max(0f,(now-lastFrameTime)/1000f));lastFrameTime=now;
+            for(int i=0;i<x.length;i++){canvas.drawCircle(x[i],y[i],radius[i],snowPaint);y[i]+=speed[i]*dt;x[i]+=drift[i]*dt;if(y[i]>h+dp(4)){y[i]=-dp(4);x[i]=random.nextFloat()*Math.max(1,w);}if(x[i]<-dp(4))x[i]=w+dp(4);if(x[i]>w+dp(4))x[i]=-dp(4);}
+            postInvalidateDelayed(16);
         }
     }
 
