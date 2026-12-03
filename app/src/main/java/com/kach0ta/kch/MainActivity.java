@@ -69,6 +69,11 @@ public final class MainActivity extends Activity {
     private static final int PICK_AVATAR=701;
     private JSONObject myProfile=new JSONObject();
     private String currentScreen="auth";
+    private String activeSelfConversationId="";
+    private LinearLayout selfMessageList;
+    private EditText selfMessageInput;
+    private TextView selfChatStatus;
+    private boolean selfMessagesLoading=false;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -456,7 +461,7 @@ public final class MainActivity extends Activity {
             avatar.setBackground(glass(0xFF7560B8,0xFF32718B,50));
         }
         card.setOnLongClickListener(v->{if(!chatSelectionMode){chatSelectionMode=true;selectedChats.clear();}toggleChatSelection(id);return true;});
-        card.setOnClickListener(v->{if(chatSelectionMode)toggleChatSelection(id);else showStatus("Открытие переписки подключим следующим этапом.");});
+        card.setOnClickListener(v->{if(chatSelectionMode)toggleChatSelection(id);else showStatus("Защищённый обмен с другими пользователями подключаем следующим этапом. Избранное уже работает локально зашифрованно.");});
     }
 
     private void toggleChatSelection(String id) { if(selectedChats.contains(id))selectedChats.remove(id);else selectedChats.add(id);if(selectedChats.isEmpty())chatSelectionMode=false;renderHome(); }
@@ -536,14 +541,102 @@ public final class MainActivity extends Activity {
     }
 
     private void showSelfChat(String id) {
+        if(id==null||id.isEmpty()){showStatus("Не удалось открыть Избранное.");return;}
+        activeSelfConversationId=id;
         currentScreen="self_chat";
         base("ИЗБРАННОЕ");
         LinearLayout card=panel();add(root,card,8);
-        add(card,label("Твои заметки",22,WHITE,true),2);
-        add(card,label("Личный чат с самим собой. Здесь можно будет хранить ссылки, заметки и сообщения.",13,MUTED,false),8);
-        add(card,label("Чат создан. Отправка сообщений появится после подключения защищённого обмена.",12,CYAN,false),14);
-        Button back=button("НАЗАД К ЧАТАМ",PURPLE,WHITE);add(card,back,18);back.setOnClickListener(v->renderHome());
+        add(card,label("Твои заметки",21,WHITE,true),2);
+        add(card,label("Сообщения шифруются на этом устройстве перед отправкой. Сервер хранит только зашифрованный текст. Ключ привязан к Android Keystore этого устройства.",11,MUTED,false),7);
+        Button refresh=button("ОБНОВИТЬ СООБЩЕНИЯ",PANEL2,CYAN);add(card,refresh,12);
+        selfChatStatus=label("Загружаем историю…",11,MUTED,false);add(card,selfChatStatus,8);
+        selfMessageList=new LinearLayout(this);selfMessageList.setOrientation(LinearLayout.VERTICAL);add(card,selfMessageList,4);
+        LinearLayout composer=new LinearLayout(this);composer.setOrientation(LinearLayout.HORIZONTAL);composer.setGravity(Gravity.CENTER_VERTICAL);add(card,composer,12);
+        selfMessageInput=field("Сообщение…",false);composer.addView(selfMessageInput,new LinearLayout.LayoutParams(0,dp(50),1));
+        Button send=button("➤",PURPLE,WHITE);LinearLayout.LayoutParams sendParams=new LinearLayout.LayoutParams(dp(58),dp(50));sendParams.leftMargin=dp(7);composer.addView(send,sendParams);
+        refresh.setOnClickListener(v->loadSelfMessages());
+        send.setOnClickListener(v->sendSelfMessage());
+        selfMessageInput.setOnEditorActionListener((v,action,event)->{sendSelfMessage();return true;});
+        Button back=button("НАЗАД К ЧАТАМ",PANEL2,WHITE);add(card,back,14);back.setOnClickListener(v->renderHome());
         footer();
+        loadSelfMessages();
+    }
+
+    private byte[] selfMessageAad(String conversationId) {
+        return ("KCH-SELF-CHAT-LOCAL-V1:"+conversationId).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private void loadSelfMessages() {
+        if(selfMessagesLoading||activeSelfConversationId.isEmpty())return;
+        selfMessagesLoading=true;
+        if(selfChatStatus!=null)selfChatStatus.setText("Обновляем историю…");
+        final String conversationId=activeSelfConversationId;
+        io.execute(()->{
+            try {
+                JSONObject response=request("GET","/v1/conversations/"+conversationId+"/messages",null,sessionToken());
+                JSONArray messages=response.optJSONArray("messages");
+                runOnUiThread(()->{
+                    if(!"self_chat".equals(currentScreen)||!conversationId.equals(activeSelfConversationId))return;
+                    selfMessagesLoading=false;
+                    renderSelfMessages(messages==null?new JSONArray():messages);
+                });
+            } catch(Exception e) {
+                runOnUiThread(()->{
+                    selfMessagesLoading=false;
+                    if(selfChatStatus!=null)selfChatStatus.setText(message(e));
+                    if(isUnauthorized(e))handleSessionFailure(e);
+                });
+            }
+        });
+    }
+
+    private void renderSelfMessages(JSONArray messages) {
+        if(selfMessageList==null)return;
+        selfMessageList.removeAllViews();
+        int shown=0;
+        for(int i=0;i<messages.length();i++) {
+            JSONObject item=messages.optJSONObject(i);if(item==null)continue;
+            String encoded=item.optString("ciphertext","");
+            String plain;
+            try { plain=Aes256Gcm.decrypt(encoded,selfMessageAad(activeSelfConversationId)); }
+            catch(Exception e) { plain="Не удалось расшифровать сообщение на этом устройстве."; }
+            LinearLayout bubble=panel();
+            bubble.setPadding(dp(12),dp(10),dp(12),dp(10));
+            bubble.setBackground(glass(0xCC343052,0xCC252A43,16));
+            add(selfMessageList,bubble,7);
+            add(bubble,label(plain,14,WHITE,false),0);
+            shown++;
+        }
+        if(selfChatStatus!=null)selfChatStatus.setText(shown==0?"Пока нет заметок. Напиши первое сообщение.":"Заметок: "+shown+" · зашифрованы на этом устройстве");
+    }
+
+    private void sendSelfMessage() {
+        if(selfMessageInput==null||activeSelfConversationId.isEmpty())return;
+        String plain=selfMessageInput.getText().toString().trim();
+        if(plain.isEmpty())return;
+        if(plain.getBytes(StandardCharsets.UTF_8).length>8192) {
+            if(selfChatStatus!=null)selfChatStatus.setText("Сообщение слишком длинное. Максимум 8192 байта.");
+            return;
+        }
+        final String conversationId=activeSelfConversationId;
+        selfMessageInput.setEnabled(false);
+        io.execute(()->{
+            try {
+                String encrypted=Aes256Gcm.encrypt(plain,selfMessageAad(conversationId));
+                JSONObject body=new JSONObject();body.put("ciphertext",encrypted);
+                request("POST","/v1/conversations/"+conversationId+"/messages",body,sessionToken());
+                runOnUiThread(()->{
+                    if(selfMessageInput!=null) {selfMessageInput.setText("");selfMessageInput.setEnabled(true);}
+                    loadSelfMessages();
+                });
+            } catch(Exception e) {
+                runOnUiThread(()->{
+                    if(selfMessageInput!=null)selfMessageInput.setEnabled(true);
+                    if(selfChatStatus!=null)selfChatStatus.setText(message(e));
+                    if(isUnauthorized(e))handleSessionFailure(e);
+                });
+            }
+        });
     }
 
     private boolean accountOpenedFromSettings=false;
