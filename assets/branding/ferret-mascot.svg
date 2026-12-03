@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 720" role="img" aria-labelledby="title desc">
+  <title id="title">K.C.H. Ferret mascot</title>
+  <desc id="desc">Minimalist standing ferret head and upper body in the Antique Paper palette.</desc>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <!-- shoulders and long, slim neck -->
+    <path d="M224 440 C213 500 185 563 174 641 C224 675 416 675 466 641 C455 563 427 500 416 440 C386 472 355 488 320 488 C285 488 254 472 224 440Z" fill="#29251F"/>
+    <path d="M274 459 C269 519 249 574 244 638 C286 651 354 651 396 638 C391 574 371 519 366 459 C352 477 337 486 320 486 C303 486 288 477 274 459Z" fill="#E8D8B9"/>
+    <path d="M320 493 C294 535 293 592 320 628 C347 592 346 535 320 493Z" fill="#D2B887"/>
+
+    <!-- small rounded ears set wide and low, unlike pointed cat ears -->
+    <path d="M191 207 C169 183 171 145 195 130 C220 114 250 132 254 165 C256 185 245 205 225 219Z" fill="#29251F"/>
+    <path d="M202 177 C191 160 198 143 212 141 C226 139 236 151 235 167 C234 179 224 189 213 190Z" fill="#A65338"/>
+    <path d="M449 207 C471 183 469 145 445 130 C420 114 390 132 386 165 C384 185 395 205 415 219Z" fill="#29251F"/>
+    <path d="M438 177 C449 160 442 143 428 141 C414 139 404 151 405 167 C406 179 416 189 427 190Z" fill="#A65338"/>
+
+    <!-- elongated ferret skull, tapering into a long muzzle -->
+    <path d="M204 190 C227 151 267 132 320 132 C373 132 413 151 436 190 C461 233 451 297 429 350 C408 401 370 440 320 468 C270 440 232 401 211 350 C189 297 179 233 204 190Z" fill="#29251F"/>
+
+    <!-- pale facial blaze and cheek panels -->
+    <path d="M320 158 C282 158 251 176 232 207 C212 240 220 294 239 340 C256 382 284 416 320 438 C356 416 384 382 401 340 C420 294 428 240 408 207 C389 176 358 158 320 158Z" fill="#E8D8B9"/>
+
+    <!-- dark sable eye patches, narrow and slanted -->
+    <path d="M225 240 C242 213 270 204 294 220 C285 242 265 257 238 262 C231 256 227 249 225 240Z" fill="#29251F"/>
+    <path d="M415 240 C398 213 370 204 346 220 C355 242 375 257 402 262 C409 256 413 249 415 240Z" fill="#29251F"/>
+
+    <!-- small alert eyes -->
+    <ellipse cx="267" cy="237" rx="6.5" ry="8.5" fill="#E8D8B9"/>
+    <ellipse cx="373" cy="237" rx="6.5" ry="8.5" fill="#E8D8B9"/>
+    <ellipse cx="267" cy="239" rx="3.5" ry="5.5" fill="#29251F"/>
+    <ellipse cx="373" cy="239" rx="3.5" ry="5.5" fill="#29251F"/>
+
+    <!-- characteristic long, tapered muzzle -->
+    <path d="M320 246 C299 268 282 296 283 326 C284 354 301 377 320 389 C339 377 356 354 357 326 C358 296 341 268 320 246Z" fill="#D2B887"/>
+    <path d="M307 316 C310 304 330 304 333 316 C335 327 327 334 320 334 C313 334 305 327 307 316Z" fill="#29251F"/>
+    <path d="M320 334 C317 351 303 359 289 353 M320 334 C323 351 337 359 351 353" fill="none" stroke="#29251F" stroke-width="5"/>
+
+    <!-- whisker follicles and restrained whiskers -->
+    <g fill="#29251F" stroke="none">
+      <circle cx="283" cy="337" r="3"/><circle cx="295" cy="347" r="3"/><circle cx="276" cy="352" r="2.5"/>
+      <circle cx="357" cy="337" r="3"/><circle cx="345" cy="347" r="3"/><circle cx="364" cy="352" r="2.5"/>
+    </g>
+    <path d="M278 344 L238 333 M278 356 L241 365 M362 344 L402 333 M362 356 L399 365" fill="none" stroke="#29251F" stroke-width="2.5"/>
+  </g>
+</svg>
