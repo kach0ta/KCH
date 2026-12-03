@@ -1125,6 +1125,7 @@ public final class MainActivity extends Activity {
             try {
                 String encrypted=Aes256Gcm.encrypt(plain,selfMessageAad(conversationId));
                 JSONObject body=new JSONObject();body.put("ciphertext",encrypted);
+                body.put("clientMessageId",UUID.randomUUID().toString());
                 request("POST","/v1/conversations/"+conversationId+"/messages",body,sessionToken());
                 runOnUiThread(()->{
                     if(selfMessageInput!=null) {selfMessageInput.setText("");selfMessageInput.setEnabled(true);}
