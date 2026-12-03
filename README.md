@@ -1,6 +1,6 @@
 # K.C.H. — Kach0ta's Communication Hideout
 
-**Android version:** `0.3.0` (`versionCode 3`). This version follows the third distinct APK build cycle confirmed in the available project history. The app footer and About screen read the version directly from the Android manifest.
+**Android version:** `0.13.0` (`versionCode 13`). This version tracks the 13 distinct assistant instructions to build the APK found in the available conversation history. The app footer and About screen read the version directly from the Android manifest.
 
 Android-first private messenger project.
 
