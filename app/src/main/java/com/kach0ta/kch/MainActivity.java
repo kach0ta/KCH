@@ -53,6 +53,7 @@ public final class MainActivity extends Activity {
     private String selectedTab="chats";
     private static final int PICK_AVATAR=701;
     private JSONObject myProfile=new JSONObject();
+    private String currentScreen="auth";
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -62,6 +63,19 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(0);
         String token=readEncryptedToken();
         if(token!=null) loadChats(); else showAuth();
+    }
+
+    @Override public void onBackPressed() {
+        if("account".equals(currentScreen)||"settings".equals(currentScreen)||
+                "self_chat".equals(currentScreen)) {
+            renderHome();
+            return;
+        }
+        if("home".equals(currentScreen)) {
+            super.onBackPressed();
+            return;
+        }
+        super.onBackPressed();
     }
 
     private void base(String subtitle) {
@@ -80,6 +94,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showAuth() {
+        currentScreen="auth";
         base("PRIVATE MESSENGER  /  ВХОД");
         LinearLayout panel=panel();
         add(root,panel,8);
@@ -212,6 +227,7 @@ public final class MainActivity extends Activity {
     }
 
     private void renderHome() {
+        currentScreen="home";
         base("ТВОЁ ПРОСТРАНСТВО");
         LinearLayout top=new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -316,6 +332,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showSelfChat(String id) {
+        currentScreen="self_chat";
         base("ИЗБРАННОЕ");
         LinearLayout card=panel();add(root,card,8);
         add(card,label("Твои заметки",22,WHITE,true),2);
@@ -326,6 +343,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showSettings() {
+        currentScreen="settings";
         base("НАСТРОЙКИ");
         LinearLayout panel=panel();add(root,panel,8);
         add(panel,label("Внешний вид",18,WHITE,true),2);
@@ -542,6 +560,7 @@ public final class MainActivity extends Activity {
 
 
     private void showAccount() {
+        currentScreen="account";
         base("МОЙ ПРОФИЛЬ");
         LinearLayout card=panel();add(root,card,8);
         ImageView avatar=new ImageView(this);
@@ -550,10 +569,16 @@ public final class MainActivity extends Activity {
         avatar.setClipToOutline(true);
         LinearLayout.LayoutParams avp=new LinearLayout.LayoutParams(dp(104),dp(104));
         avp.gravity=Gravity.CENTER;card.addView(avatar,avp);
-        String encoded=myProfile.optString("avatar","");
+        String encoded=myProfile.optString("avatarCiphertext","");
         if(!encoded.isEmpty()){
-            try{byte[] bytes=Base64.decode(encoded,Base64.DEFAULT);avatar.setImageBitmap(BitmapFactory.decodeByteArray(bytes,0,bytes.length));}
-            catch(Exception ignored){}
+            try{
+                String accountId=myProfile.optString("id","");
+                byte[] key=loadAvatarContentKey(accountId);
+                if(key!=null){
+                    byte[] bytes=EncryptedBlob.decrypt(encoded,key,avatarContext(accountId));
+                    avatar.setImageBitmap(BitmapFactory.decodeByteArray(bytes,0,bytes.length));
+                }
+            }catch(Exception ignored){}
         }
         Button change=button("ИЗМЕНИТЬ ФОТО",PANEL2,WHITE);add(card,change,12);
         change.setOnClickListener(v->pickAvatar());
@@ -585,9 +610,20 @@ public final class MainActivity extends Activity {
             io.execute(()->{
                 try(InputStream in=getContentResolver().openInputStream(data.getData())){
                     byte[] bytes=readLimited(in,5*1024*1024);
-                    String b64=Base64.encodeToString(bytes,Base64.NO_WRAP);
-                    JSONObject body=new JSONObject();body.put("avatar",b64);
-                    JSONObject updated=request("POST","/v1/me/profile",body,sessionToken());myProfile=updated;
+                    String accountId=myProfile.optString("id","");
+                    if(accountId.isEmpty()) throw new GeneralSecurityException("Profile account ID is missing");
+                    byte[] contentKey=EncryptedBlob.newContentKey();
+                    String ciphertext=EncryptedBlob.encrypt(bytes,contentKey,avatarContext(accountId));
+                    String mime=getContentResolver().getType(data.getData());
+                    if(!"image/jpeg".equals(mime)&&!"image/png".equals(mime)&&!"image/webp".equals(mime)) mime="image/jpeg";
+                    JSONObject body=new JSONObject();
+                    body.put("avatarCiphertext",ciphertext);
+                    body.put("avatarMime",mime);
+                    JSONObject updated=request("POST","/v1/me/profile",body,sessionToken());
+                    String sealedKey=Aes256Gcm.encrypt(Base64.encodeToString(contentKey,Base64.NO_WRAP),
+                            avatarKeyAad(accountId));
+                    prefs.edit().putString("avatar_key."+accountId,sealedKey).commit();
+                    myProfile=updated;
                     runOnUiThread(this::showAccount);
                 }catch(Exception e){runOnUiThread(()->android.widget.Toast.makeText(this,message(e),android.widget.Toast.LENGTH_LONG).show());}
             });
@@ -607,6 +643,25 @@ public final class MainActivity extends Activity {
             prefs.edit().putString("username",name).apply();
             runOnUiThread(()->{info.setText("Профиль сохранён.");});
         }catch(Exception e){runOnUiThread(()->info.setText(message(e)));}});
+    }
+
+
+    private String avatarContext(String accountId) {
+        return "kch:avatar:"+accountId+":v1";
+    }
+
+    private byte[] avatarKeyAad(String accountId) {
+        return ("KCH-LOCAL-AVATAR-KEY-V1:"+accountId).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private byte[] loadAvatarContentKey(String accountId) throws GeneralSecurityException {
+        if(accountId==null||accountId.isEmpty()) return null;
+        String sealed=prefs.getString("avatar_key."+accountId,null);
+        if(sealed==null) return null;
+        String encoded=Aes256Gcm.decrypt(sealed,avatarKeyAad(accountId));
+        byte[] key=Base64.decode(encoded,Base64.NO_WRAP);
+        if(key.length!=32) throw new GeneralSecurityException("Invalid local avatar key");
+        return key;
     }
 
     private void openSelfChat() {
