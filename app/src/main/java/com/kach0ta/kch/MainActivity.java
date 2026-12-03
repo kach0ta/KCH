@@ -32,6 +32,7 @@ import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
@@ -180,9 +181,49 @@ public final class MainActivity extends Activity {
             body.put("signature",Base64.encodeToString(proof.getSignature(),Base64.NO_WRAP));
             request("POST","/v1/devices/register",body,token);
             prefs.edit().putString("registered_device_account",accountId).apply();
+            publishPrekeys(accountId,deviceId,token);
         } catch(Exception ignored) {
             // Login remains available while older server deployments are being upgraded.
             // Registration is retried at the next successful authentication.
+        }
+    }
+
+
+    private void publishPrekeys(String accountId,String deviceId,String token) throws Exception {
+        long nowSeconds=System.currentTimeMillis()/1000L;
+        long bucket=(nowSeconds/(30L*24L*60L*60L))*(30L*24L*60L*60L);
+        long expiresAt=bucket+60L*24L*60L*60L;
+        String signedId="spk-"+bucket;
+        LocalPreKeyStore.StoredPreKey signed=LocalPreKeyStore.getOrCreate(
+                this,accountId,deviceId,signedId,expiresAt);
+        List<LocalOneTimePreKeyStore.StoredOneTimePreKey> keys;
+        int existing=LocalOneTimePreKeyStore.count(this);
+        while(existing<20) {
+            LocalOneTimePreKeyStore.createNew(this,accountId,deviceId);
+            existing=LocalOneTimePreKeyStore.count(this);
+        }
+        keys=LocalOneTimePreKeyStore.listForPublication(this,accountId,deviceId);
+        JSONObject signedJson=new JSONObject();
+        signedJson.put("keyId",signed.bundle.keyId);
+        signedJson.put("expiresAt",signed.bundle.expiresAtEpochSeconds);
+        signedJson.put("publicKey",Base64.encodeToString(signed.bundle.getPublicKeyEncoded(),Base64.NO_WRAP));
+        signedJson.put("signature",Base64.encodeToString(signed.bundle.getSignature(),Base64.NO_WRAP));
+        JSONArray oneTimeJson=new JSONArray();
+        for(LocalOneTimePreKeyStore.StoredOneTimePreKey key:keys) {
+            JSONObject item=new JSONObject();
+            item.put("keyId",key.keyId);
+            item.put("publicKey",Base64.encodeToString(key.publicKeyEncoded,Base64.NO_WRAP));
+            item.put("signature",Base64.encodeToString(key.signature,Base64.NO_WRAP));
+            oneTimeJson.put(item);
+        }
+        JSONObject payload=new JSONObject();
+        payload.put("signedPreKey",signedJson);
+        payload.put("oneTimePreKeys",oneTimeJson);
+        request("POST","/v1/devices/"+deviceId+"/prekeys",payload,token);
+        for(LocalOneTimePreKeyStore.StoredOneTimePreKey key:keys) {
+            if(LocalOneTimePreKeyStore.STATUS_LOCAL_ONLY.equals(key.status)) {
+                LocalOneTimePreKeyStore.markPublished(this,key.keyId);
+            }
         }
     }
 
