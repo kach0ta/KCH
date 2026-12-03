@@ -2,6 +2,7 @@ package com.kach0ta.kch;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.util.Base64;
 import android.widget.ImageView;
@@ -36,6 +37,8 @@ import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -595,6 +598,14 @@ public final class MainActivity extends Activity {
                     }
                 }
                 shareAvatarKeyWithDevices(myId,conversationId,bundles,token);
+                HashMap<String,Bitmap> peerAvatars=new HashMap<>();
+                for(JSONObject peer:peers){
+                    String peerId=peer.optString("userId","");
+                    try{
+                        Bitmap avatar=loadPeerAvatar(peerId,conversationId,myId,bundles,token);
+                        if(avatar!=null)peerAvatars.put(peerId,avatar);
+                    }catch(Exception ignored){}
+                }
                 runOnUiThread(()->{
                     if(!"conversation".equals(currentScreen)||!conversationId.equals(activeConversationId))return;
                     devices.removeAllViews();
@@ -612,6 +623,17 @@ public final class MainActivity extends Activity {
                         if(matches)trusted++;
                         LinearLayout deviceCard=panel();add(devices,deviceCard,8);
                         add(deviceCard,label("@"+owner+" · устройство",13,WHITE,true),2);
+                        Bitmap peerAvatar=peerAvatars.get(bundle.accountId);
+                        if(peerAvatar!=null){
+                            ImageView avatarView=new ImageView(MainActivity.this);
+                            avatarView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                            avatarView.setImageBitmap(peerAvatar);
+                            avatarView.setBackground(glass(0xCC604E91,0xCC32718B,50));
+                            avatarView.setClipToOutline(true);
+                            LinearLayout.LayoutParams avatarParams=new LinearLayout.LayoutParams(dp(56),dp(56));
+                            avatarParams.topMargin=dp(8);
+                            deviceCard.addView(avatarView,avatarParams);
+                        }
                         TextView fingerprint=label(bundle.identityFingerprint,11,CYAN,false);
                         fingerprint.setTextIsSelectable(true);
                         add(deviceCard,fingerprint,7);
@@ -642,6 +664,51 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    /**
+     * Downloads a peer profile and decrypts its avatar key envelope for this
+     * installation. Sender identity must match a previously pinned device.
+     */
+    private Bitmap loadPeerAvatar(String ownerId,String conversationId,String myId,
+                                  List<PreKeyApiClient.DeviceBundle> ownerDevices,
+                                  String token) throws Exception {
+        String ownDeviceId=stableDeviceId();
+        JSONObject profile=request("GET","/v1/users/"+ownerId+"/profile?deviceId="+ownDeviceId,
+                null,token);
+        String ciphertext=profile.optString("avatarCiphertext","");
+        String encodedEnvelope=profile.optString("avatarKeyEnvelope","");
+        int version=profile.optInt("avatarVersion",0);
+        if(ciphertext.isEmpty()||encodedEnvelope.isEmpty()||version<=0)return null;
+        JSONObject envelope=new JSONObject(encodedEnvelope);
+        String senderDeviceId=envelope.optString("senderDeviceId","");
+        String prekeyId=envelope.optString("recipientPreKeyId","");
+        PreKeyApiClient.DeviceBundle sender=null;
+        for(PreKeyApiClient.DeviceBundle candidate:ownerDevices){
+            if(candidate.deviceId.equals(senderDeviceId)){sender=candidate;break;}
+        }
+        if(sender==null)return null;
+        String pinned=prefs.getString(trustedDevicePrefKey(ownerId,senderDeviceId),"");
+        if(pinned.isEmpty()||!pinned.equals(sender.identityFingerprint))return null;
+        PreKeyApiClient.TrustedDeviceBundle trusted=sender.verifyAndTrust(
+                pinned,System.currentTimeMillis()/1000L);
+        if(trusted==null)return null;
+        LocalPreKeyStore.StoredPreKey local=LocalPreKeyStore.loadExisting(
+                this,myId,ownDeviceId,prekeyId);
+        String aadConversation="KCH-AVATAR-KEY-"+ownerId+"-"+version;
+        String encodedKey=KchMessageEnvelope.decrypt(envelope,aadConversation,
+                ownerId,senderDeviceId,myId,ownDeviceId,prekeyId,
+                local.keyPair.getPrivate(),trusted.getIdentityPublicKey());
+        byte[] contentKey;
+        try{contentKey=Base64.decode(encodedKey,Base64.NO_WRAP);}
+        catch(IllegalArgumentException e){throw new GeneralSecurityException("Avatar key encoding is invalid",e);}
+        if(contentKey.length!=32)throw new GeneralSecurityException("Avatar content key has an invalid size");
+        try{
+            byte[] imageBytes=EncryptedBlob.decrypt(ciphertext,contentKey,avatarContext(ownerId));
+            return BitmapFactory.decodeByteArray(imageBytes,0,imageBytes.length);
+        }finally{
+            java.util.Arrays.fill(contentKey,(byte)0);
+        }
     }
 
     /**
