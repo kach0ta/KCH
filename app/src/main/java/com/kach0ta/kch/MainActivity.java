@@ -197,10 +197,10 @@ public final class MainActivity extends Activity {
         LocalPreKeyStore.StoredPreKey signed=LocalPreKeyStore.getOrCreate(
                 this,accountId,deviceId,signedId,expiresAt);
         List<LocalOneTimePreKeyStore.StoredOneTimePreKey> keys;
-        int existing=LocalOneTimePreKeyStore.count(this);
+        int existing=LocalOneTimePreKeyStore.countForDevice(this,accountId,deviceId);
         while(existing<20) {
             LocalOneTimePreKeyStore.createNew(this,accountId,deviceId);
-            existing=LocalOneTimePreKeyStore.count(this);
+            existing=LocalOneTimePreKeyStore.countForDevice(this,accountId,deviceId);
         }
         keys=LocalOneTimePreKeyStore.listForPublication(this,accountId,deviceId);
         JSONObject signedJson=new JSONObject();
