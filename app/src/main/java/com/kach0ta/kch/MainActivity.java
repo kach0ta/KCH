@@ -160,7 +160,7 @@ public final class MainActivity extends Activity {
     }
 
     private void authenticate(boolean create) {
-        String name=username.getText().toString().trim();
+        String name=normalizeUsername(username.getText().toString());
         String pass=password.getText().toString();
         String validation=validateCredentials(name,pass);
         if(validation!=null){showStatus(validation);return;}
@@ -316,7 +316,8 @@ public final class MainActivity extends Activity {
         LinearLayout top=new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setOrientation(LinearLayout.HORIZONTAL);
-        TextView greeting=label("Привет, "+prefs.getString("username","")+".",20,WHITE,true);
+        String accountUsername=normalizeUsername(prefs.getString("username",""));
+        TextView greeting=label("Привет, @"+accountUsername+".",20,WHITE,true);
         top.addView(greeting,new LinearLayout.LayoutParams(0,-2,1));
         TextView online=label("● ONLINE",10,ACID,true);
         top.addView(online);
@@ -638,8 +639,20 @@ public final class MainActivity extends Activity {
             });
         });
 
-        Button back=button("НАЗАД К ЧАТАМ",PURPLE,WHITE);add(panel,back,18);back.setOnClickListener(v->renderHome());
+        Button logout=button("ВЫЙТИ ИЗ АККАУНТА",0xFF6B344A,WHITE);
+        add(panel,logout,18);
+        logout.setOnClickListener(v->logoutAccount());
+        Button back=button("НАЗАД К ЧАТАМ",PURPLE,WHITE);add(panel,back,10);back.setOnClickListener(v->renderHome());
         footer();
+    }
+
+    private void logoutAccount() {
+        prefs.edit().remove("token_enc").remove("token").remove("username")
+                .remove("registered_device_account").apply();
+        cachedChats=new JSONArray();
+        myProfile=new JSONObject();
+        selectedTab="chats";
+        showAuth();
     }
 
 
@@ -666,15 +679,17 @@ public final class MainActivity extends Activity {
         }
         Button change=button("ИЗМЕНИТЬ ФОТО",PANEL2,WHITE);add(card,change,12);
         change.setOnClickListener(v->pickAvatar());
-        add(card,label("Ник",12,MUTED,true),18);
-        EditText nick=field("Ник",false);nick.setText(prefs.getString("username",""));add(card,nick,6);
+        add(card,label("Юзернейм",12,MUTED,true),18);
+        EditText nick=field("@username",false);
+        nick.setText("@"+normalizeUsername(myProfile.optString("username",prefs.getString("username",""))));
+        add(card,nick,6);
         add(card,label("Отображаемое имя",12,MUTED,true),12);
         EditText display=field("Как тебя видят другие",false);display.setText(myProfile.optString("displayName",prefs.getString("username","")));add(card,display,6);
         Button save=button("СОХРАНИТЬ ИЗМЕНЕНИЯ",PURPLE,WHITE);add(card,save,16);
-        TextView info=label("Фото до 5 МБ. Ник: английские буквы, цифры и подчёркивание.",11,MUTED,false);add(card,info,10);
+        TextView info=label("Фото до 5 МБ. Юзернейм: 4–24 символа, английские буквы, цифры и _. Символ @ добавляется автоматически.",11,MUTED,false);add(card,info,10);
         save.setOnClickListener(v->{
-            String n=nick.getText().toString().trim();
-            if(n.length()<4||n.length()>24||!n.matches("[A-Za-z0-9_]+")){info.setText("Проверь ник: от 4 до 24 символов, только A–Z, 0–9 и _.");return;}
+            String n=normalizeUsername(nick.getText().toString());
+            if(n.length()<4||n.length()>24||!n.matches("[A-Za-z0-9_]+")){info.setText("Проверь юзернейм: от 4 до 24 символов, только A–Z, 0–9 и _.");return;}
             JSONObject body=new JSONObject();
             try{body.put("username",n);body.put("displayName",display.getText().toString().trim());}catch(Exception ignored){}
             saveProfile(body,info);
@@ -780,11 +795,17 @@ public final class MainActivity extends Activity {
         return out;
     }
 
+    private String normalizeUsername(String value) {
+        String result=value==null?"":value.trim();
+        if(result.startsWith("@")) result=result.substring(1);
+        return result;
+    }
+
     private String validateCredentials(String n,String p){
-        if(n.isEmpty())return "Введи ник.";
-        if(n.length()<4)return "Ник слишком короткий. Нужно минимум 4 символа.";
-        if(n.length()>24)return "Ник слишком длинный. Максимум 24 символа.";
-        if(!n.matches("[A-Za-z0-9_]+"))return "В нике разрешены только английские буквы, цифры и _.";
+        if(n.isEmpty())return "Введи юзернейм.";
+        if(n.length()<4)return "Юзернейм слишком короткий. Нужно минимум 4 символа.";
+        if(n.length()>24)return "Юзернейм слишком длинный. Максимум 24 символа.";
+        if(!n.matches("[A-Za-z0-9_]+"))return "В юзернейме разрешены только английские буквы, цифры и _.";
         if(p.isEmpty())return "Введи пароль.";
         if(p.length()<6)return "Пароль слишком короткий. Нужно минимум 6 символов.";
         if(p.length()>8)return "Пароль слишком длинный. Максимум 8 символов.";
@@ -794,15 +815,15 @@ public final class MainActivity extends Activity {
 
     private String message(Exception e){
         String m=e.getMessage();if(m==null)return "Не удалось связаться с сервером.";
-        if(m.contains("username_taken"))return "Этот ник уже занят.";
+        if(m.contains("username_taken"))return "Этот юзернейм уже занят.";
         if(m.contains("avatar_too_large"))return "Фото больше 5 МБ. Выбери файл поменьше.";
         if(m.contains("invalid_credentials"))return "Неверный ник или пароль.";
         if(m.contains("unauthorized")||m.contains("session_expired")||m.contains("token_expired")||m.contains("invalid_session"))return "Сессия завершилась. Войди снова.";
         if(m.contains("server_sleeping")||m.contains("http 502")||m.contains("http 503")||m.contains("http 504")||m.contains("sockettimeoutexception")||m.contains("read timed out"))return "Сервер уснул. Подождите около 10 секунд и перейдите.";
         if(m.contains("timeout")||m.contains("failed to connect")||m.contains("Unable to resolve host"))return "Нет соединения с сервером. Проверь интернет.";
-        if(m.contains("username_too_short"))return "Ник слишком короткий.";
-        if(m.contains("username_too_long"))return "Ник слишком длинный.";
-        if(m.contains("username_invalid_characters"))return "В нике разрешены только английские буквы, цифры и _.";
+        if(m.contains("username_too_short"))return "Юзернейм слишком короткий.";
+        if(m.contains("username_too_long"))return "Юзернейм слишком длинный.";
+        if(m.contains("username_invalid_characters"))return "В юзернейме разрешены только английские буквы, цифры и _.";
         if(m.contains("password_too_short"))return "Пароль слишком короткий.";
         if(m.contains("password_too_long"))return "Пароль слишком длинный.";
         if(m.contains("password_invalid_characters"))return "В пароле разрешены только английские буквы, цифры и _.";
