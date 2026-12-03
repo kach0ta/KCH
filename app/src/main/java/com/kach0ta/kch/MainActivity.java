@@ -85,6 +85,7 @@ public final class MainActivity extends Activity {
     private EditText conversationMessageInput;
     private TextView conversationMessageStatus;
     private ScrollView conversationMessageScroll;
+    private boolean conversationSending=false;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
@@ -110,6 +111,7 @@ public final class MainActivity extends Activity {
             activeSelfConversationId="";
             conversationMessageList=null;conversationMessageInput=null;
             conversationMessageStatus=null;conversationMessageScroll=null;
+            conversationSending=false;
             renderHome();
             return;
         }
@@ -726,6 +728,7 @@ public final class MainActivity extends Activity {
 
     private void sendConversationMessage() {
         if(conversationMessageInput==null||activeConversationId.isEmpty())return;
+        if(conversationSending)return;
         if(!"direct".equals(activeConversationKind)){
             if(conversationMessageStatus!=null)conversationMessageStatus.setText("Пока поддерживаются только личные диалоги. Для групп нужна отдельная схема групповых ключей.");
             return;
@@ -755,6 +758,7 @@ public final class MainActivity extends Activity {
         }
         final String clientMessageId=pendingId;
         final String messageText=plain;
+        conversationSending=true;
         conversationMessageInput.setEnabled(false);
         conversationMessageStatus.setText("Проверяем устройства и создаём зашифрованные конверты…");
         io.execute(()->{
@@ -829,6 +833,7 @@ public final class MainActivity extends Activity {
                 for(String key:claimKeys)editor.remove(key);
                 editor.commit();
                 runOnUiThread(()->{
+                    conversationSending=false;
                     if(conversationMessageInput!=null){
                         conversationMessageInput.setText("");
                         conversationMessageInput.setEnabled(true);
@@ -837,6 +842,7 @@ public final class MainActivity extends Activity {
                 });
             }catch(Exception e){
                 runOnUiThread(()->{
+                    conversationSending=false;
                     if(conversationMessageInput!=null)conversationMessageInput.setEnabled(true);
                     if(conversationMessageStatus!=null)conversationMessageStatus.setText(message(e));
                     if(isUnauthorized(e))handleSessionFailure(e);
