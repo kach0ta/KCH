@@ -748,7 +748,7 @@ const server = createServer(async (req, res) => {
         return error(res, "search_query_invalid");
       }
       const rows = db.prepare("SELECT id,username,display_name FROM users WHERE disabled_at IS NULL AND username LIKE ? AND id <> ? ORDER BY username LIMIT 20")
-        .all(query + "%", me.id);
+        .all("%" + query + "%", me.id);
       return reply(res, { users: rows });
     }
 
@@ -777,6 +777,18 @@ const server = createServer(async (req, res) => {
         if (existing) return reply(res, { id: existing.id, kind: "direct", title: "Избранное", existing: true });
         members.splice(0, members.length, me.id);
       } else if (d.kind === "direct" && members.length !== 2) return error(res, "direct_chat_requires_two_members");
+      if (d.kind === "direct" && !selfChat) {
+        const otherId = members.find(id => id !== me.id);
+        const existing = db.prepare(`
+          SELECT c.id FROM conversations c
+          JOIN conversation_members a ON a.conversation_id = c.id AND a.user_id = ?
+          JOIN conversation_members b ON b.conversation_id = c.id AND b.user_id = ?
+          WHERE c.kind = 'direct'
+            AND (SELECT COUNT(*) FROM conversation_members x WHERE x.conversation_id = c.id) = 2
+          LIMIT 1
+        `).get(me.id, otherId);
+        if (existing) return reply(res, { id: existing.id, kind: "direct", title: null, existing: true });
+      }
       const placeholders = members.map(() => "?").join(",");
       const found = db.prepare(`SELECT id FROM users WHERE disabled_at IS NULL AND id IN (${placeholders})`).all(...members);
       if (found.length !== members.length) return error(res, "unknown_member", 404);
