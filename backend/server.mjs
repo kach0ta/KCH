@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS registered_devices (
 );
 CREATE INDEX IF NOT EXISTS idx_registered_devices_user ON registered_devices(user_id, revoked_at);
 CREATE TABLE IF NOT EXISTS signed_prekeys (
-  device_id TEXT PRIMARY KEY NOT NULL REFERENCES registered_devices(device_id) ON DELETE CASCADE,
+  device_id TEXT NOT NULL REFERENCES registered_devices(device_id) ON DELETE CASCADE,
   key_id TEXT NOT NULL,
   public_key BLOB NOT NULL,
   signature BLOB NOT NULL,
