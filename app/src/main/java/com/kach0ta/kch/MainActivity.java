@@ -563,6 +563,23 @@ public final class MainActivity extends Activity {
         return "trusted_device."+userId+"."+deviceId;
     }
 
+    private String trustedIdentityPrefKey(String userId,String deviceId) {
+        return "trusted_identity."+userId+"."+deviceId;
+    }
+
+    private byte[] loadTrustedIdentityPublicKey(String userId,String deviceId)
+            throws GeneralSecurityException {
+        String fingerprint=prefs.getString(trustedDevicePrefKey(userId,deviceId),"");
+        String encoded=prefs.getString(trustedIdentityPrefKey(userId,deviceId),"");
+        if(fingerprint.isEmpty()||encoded.isEmpty())return null;
+        final byte[] publicKey;
+        try{publicKey=Base64.decode(encoded,Base64.NO_WRAP);}
+        catch(IllegalArgumentException e){throw new GeneralSecurityException("Stored trusted identity encoding is invalid",e);}
+        if(!fingerprint.equals(DeviceIdentity.fingerprint(publicKey)))
+            throw new GeneralSecurityException("Stored trusted identity does not match its pinned fingerprint");
+        return publicKey;
+    }
+
     private void openConversation(String id,String title,String kind) {
         activeConversationId=id;
         activeConversationTitle=title;
@@ -671,7 +688,13 @@ public final class MainActivity extends Activity {
                         String key=trustedDevicePrefKey(bundle.accountId,bundle.deviceId);
                         String saved=prefs.getString(key,"");
                         boolean matches=saved.equals(bundle.identityFingerprint);
-                        if(matches)trusted++;
+                        if(matches){
+                            trusted++;
+                            if(prefs.getString(trustedIdentityPrefKey(bundle.accountId,bundle.deviceId),"").isEmpty()){
+                                prefs.edit().putString(trustedIdentityPrefKey(bundle.accountId,bundle.deviceId),
+                                        Base64.encodeToString(bundle.getIdentityPublicKey(),Base64.NO_WRAP)).apply();
+                            }
+                        }
                         LinearLayout deviceCard=panel();add(devices,deviceCard,8);
                         add(deviceCard,label("@"+owner+" · устройство",13,WHITE,true),2);
                         Bitmap peerAvatar=peerAvatars.get(bundle.accountId);
@@ -700,7 +723,11 @@ public final class MainActivity extends Activity {
                                     .setMessage("Подтверди только если полный отпечаток выше совпадает с тем, который собеседник показал тебе по независимому каналу. Иначе переписка может быть перехвачена.")
                                     .setNegativeButton("ОТМЕНА",(dialog,which)->{})
                                     .setPositiveButton("ПОДТВЕРЖДАЮ",(dialog,which)->{
-                                        prefs.edit().putString(key,bundle.identityFingerprint).apply();
+                                        prefs.edit()
+                                                .putString(key,bundle.identityFingerprint)
+                                                .putString(trustedIdentityPrefKey(bundle.accountId,bundle.deviceId),
+                                                        Base64.encodeToString(bundle.getIdentityPublicKey(),Base64.NO_WRAP))
+                                                .apply();
                                         loadConversationDevices(conversationId,devices,statusLine);
                                         loadConversationMessages(conversationId,conversationMessageList,conversationMessageStatus);
                                     }).show());
