@@ -822,7 +822,14 @@ public final class MainActivity extends Activity {
                 peerId=member.optString("userId","");
             }
         }
-        if(peerId.isEmpty())throw new GeneralSecurityException("Нельзя переслать в личное пространство без собеседника.");
+        if(peerId.isEmpty()){
+            String stableId=UUID.nameUUIDFromBytes((conversationId+":"+sourceMessageId).getBytes(StandardCharsets.UTF_8)).toString();
+            JSONObject selfBody=new JSONObject();
+            selfBody.put("ciphertext",Aes256Gcm.encrypt(messageText,selfMessageAad(conversationId)));
+            selfBody.put("clientMessageId",stableId);
+            request("POST","/v1/conversations/"+conversationId+"/messages",selfBody,token);
+            return;
+        }
         List<PreKeyApiClient.DeviceBundle> devices=PreKeyApiClient.fetchDeviceBundles(API,conversationId,peerId,token);
         if(devices.isEmpty()||devices.size()>3)throw new GeneralSecurityException("У получателя нет доступных ключей устройства.");
         JSONArray envelopes=new JSONArray();
