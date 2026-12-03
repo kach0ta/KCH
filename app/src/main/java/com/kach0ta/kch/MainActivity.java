@@ -677,7 +677,7 @@ public final class MainActivity extends Activity {
         searchRow.addView(query,new LinearLayout.LayoutParams(0,dp(48),1));
         Button find=button(tx("НАЙТИ","SEARCH"),PURPLE,WHITE);
         LinearLayout.LayoutParams fp=new LinearLayout.LayoutParams(dp(92),dp(48));fp.leftMargin=dp(7);searchRow.addView(find,fp);
-        TextView hint=label(tx("Введи минимум 2 символа. Поиск ищет по началу юзернейма.","Enter at least 2 characters. Search matches the start of a username."),11,MUTED,false);
+        TextView hint=label(tx("Введи минимум 2 символа. Поиск ищет по части юзернейма.","Enter at least 2 characters. Search matches part of a username."),11,MUTED,false);
         add(root,hint,7);
         TextView resultStatus=label("",11,CYAN,false);add(root,resultStatus,10);
         LinearLayout results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);add(root,results,3);
@@ -737,8 +737,10 @@ public final class MainActivity extends Activity {
                 String id=result.optString("id","");
                 runOnUiThread(()->{
                     if(id.isEmpty()){showStatus(tx("Сервер не вернул ID диалога.","Server did not return a conversation ID."));return;}
-                    JSONObject localChat=new JSONObject();
-                    try{localChat.put("id",id);localChat.put("kind","direct");localChat.put("title","@"+usernameValue);localChat.put("role","member");cachedChats.put(localChat);chatsLoaded=true;}catch(Exception ignored){}
+                    boolean alreadyListed=false;
+                    for(int i=0;i<cachedChats.length();i++){JSONObject item=cachedChats.optJSONObject(i);if(item!=null&&id.equals(item.optString("id",""))){alreadyListed=true;break;}}
+                    if(!alreadyListed)try{JSONObject localChat=new JSONObject();localChat.put("id",id);localChat.put("kind","direct");localChat.put("title","@"+usernameValue);localChat.put("role","member");cachedChats.put(localChat);}catch(Exception ignored){}
+                    chatsLoaded=true;
                     openConversation(id,"@"+usernameValue,"direct");
                 });
             } catch(Exception e) {
