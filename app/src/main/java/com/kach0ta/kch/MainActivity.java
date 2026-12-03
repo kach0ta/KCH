@@ -108,6 +108,8 @@ public final class MainActivity extends Activity {
         if("self_chat".equals(currentScreen) || "conversation".equals(currentScreen)) {
             activeConversationId="";
             activeSelfConversationId="";
+            conversationMessageList=null;conversationMessageInput=null;
+            conversationMessageStatus=null;conversationMessageScroll=null;
             renderHome();
             return;
         }
@@ -687,6 +689,7 @@ public final class MainActivity extends Activity {
                                     .setPositiveButton("ПОДТВЕРЖДАЮ",(dialog,which)->{
                                         prefs.edit().putString(key,bundle.identityFingerprint).apply();
                                         loadConversationDevices(conversationId,devices,statusLine);
+                                        loadConversationMessages(conversationId,conversationMessageList,conversationMessageStatus);
                                     }).show());
                         }
                     }
