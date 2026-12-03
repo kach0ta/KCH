@@ -124,9 +124,13 @@ CREATE TABLE IF NOT EXISTS messages (
   conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
   sender_user_id TEXT NOT NULL REFERENCES users(id),
   ciphertext TEXT NOT NULL CHECK (length(ciphertext) BETWEEN 16 AND 20000),
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  client_message_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id
+  ON messages(conversation_id, sender_user_id, client_message_id)
+  WHERE client_message_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS moderator_applications (
   user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   reason TEXT NOT NULL CHECK (length(reason) BETWEEN 20 AND 2000),
@@ -148,6 +152,11 @@ if (!claimColumns.includes("signed_key_id")) {
   // Upgrade databases created by the first idempotent-claim draft.
   db.exec("ALTER TABLE prekey_claims ADD COLUMN signed_key_id TEXT");
 }
+const messageColumns = db.prepare("PRAGMA table_info(messages)").all().map(c => c.name);
+if (!messageColumns.includes("client_message_id")) {
+  db.exec("ALTER TABLE messages ADD COLUMN client_message_id TEXT");
+}
+db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id ON messages(conversation_id, sender_user_id, client_message_id) WHERE client_message_id IS NOT NULL");
 const userColumns = db.prepare("PRAGMA table_info(users)").all().map(c => c.name);
 if (!userColumns.includes("role")) db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
 if (!userColumns.includes("last_active_at")) db.exec("ALTER TABLE users ADD COLUMN last_active_at INTEGER");
@@ -858,15 +867,20 @@ const server = createServer(async (req, res) => {
         return reply(res, { ok: true, deleted: messageId });
       }
       if (req.method === "POST" && !messageId) {
-        const d = await readJson(req);
-        if (!d || typeof d.ciphertext !== "string" || d.ciphertext.length < 16 || d.ciphertext.length > 20000) {
-          return error(res, "ciphertext_required");
+        const d = await readJson(req, 65536);
+        if (!d || typeof d.ciphertext !== "string" || d.ciphertext.length < 16 || d.ciphertext.length > 20000 ||
+            typeof d.clientMessageId !== "string" ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(d.clientMessageId)) {
+          return error(res, "ciphertext_or_client_id_invalid");
         }
+        const existing = db.prepare("SELECT id,created_at AS createdAt FROM messages WHERE conversation_id=? AND sender_user_id=? AND client_message_id=?")
+          .get(conversationId, me.id, d.clientMessageId);
+        if (existing) return reply(res, { ...existing, duplicate: true });
         const id = randomUUID();
         const createdAt = now();
-        db.prepare("INSERT INTO messages(id,conversation_id,sender_user_id,ciphertext,created_at) VALUES(?,?,?,?,?)")
-          .run(id, conversationId, me.id, d.ciphertext, createdAt);
-        return reply(res, { id, createdAt }, 201);
+        db.prepare("INSERT INTO messages(id,conversation_id,sender_user_id,ciphertext,created_at,client_message_id) VALUES(?,?,?,?,?,?)")
+          .run(id, conversationId, me.id, d.ciphertext, createdAt, d.clientMessageId);
+        return reply(res, { id, createdAt, duplicate: false }, 201);
       }
     }
     return error(res, "not_found", 404);
