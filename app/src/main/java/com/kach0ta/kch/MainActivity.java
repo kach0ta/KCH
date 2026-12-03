@@ -71,7 +71,11 @@ public final class MainActivity extends Activity {
             if(accountOpenedFromSettings) showSettings(); else renderHome();
             return;
         }
-        if("settings".equals(currentScreen)||"self_chat".equals(currentScreen)) {
+        if("settings".equals(currentScreen)) {
+            if(settingsSubpage) showSettings(); else renderHome();
+            return;
+        }
+        if("self_chat".equals(currentScreen)) {
             renderHome();
             return;
         }
@@ -424,9 +428,11 @@ public final class MainActivity extends Activity {
     }
 
     private boolean accountOpenedFromSettings=false;
+    private boolean settingsSubpage=false;
 
     private void showSettings() {
         currentScreen="settings";
+        settingsSubpage=false;
         base("НАСТРОЙКИ");
         LinearLayout panel=panel();
         add(root,panel,8);
@@ -473,6 +479,7 @@ public final class MainActivity extends Activity {
 
     private void showAppearance() {
         currentScreen="settings";
+        settingsSubpage=true;
         base("ТЕМЫ И ЯЗЫКИ");
         LinearLayout card=panel();
         add(root,card,8);
@@ -491,6 +498,7 @@ public final class MainActivity extends Activity {
 
     private void showSettingsInfo(String title,String description) {
         currentScreen="settings";
+        settingsSubpage=true;
         base(title);
         LinearLayout card=panel();
         add(root,card,8);
@@ -503,6 +511,7 @@ public final class MainActivity extends Activity {
 
     private void showAbout() {
         currentScreen="settings";
+        settingsSubpage=true;
         base("О ПРИЛОЖЕНИИ");
         LinearLayout card=panel();
         add(root,card,8);
@@ -518,6 +527,7 @@ public final class MainActivity extends Activity {
 
     private void showChecks() {
         currentScreen="settings";
+        settingsSubpage=true;
         base("ПРОВЕРКА УСТРОЙСТВА");
         LinearLayout panel=panel();add(root,panel,8);
         add(panel,label("КРИПТОГРАФИЯ УСТРОЙСТВА",10,ACID,true),14);
