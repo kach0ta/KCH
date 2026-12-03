@@ -44,8 +44,11 @@ CREATE TABLE IF NOT EXISTS signed_prekeys (
   public_key BLOB NOT NULL,
   signature BLOB NOT NULL,
   expires_at INTEGER NOT NULL,
-  published_at INTEGER NOT NULL
+  published_at INTEGER NOT NULL,
+  is_current INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (device_id, key_id)
 );
+CREATE INDEX IF NOT EXISTS idx_signed_prekeys_current ON signed_prekeys(device_id, is_current, expires_at);
 CREATE TABLE IF NOT EXISTS one_time_prekeys (
   device_id TEXT NOT NULL REFERENCES registered_devices(device_id) ON DELETE CASCADE,
   key_id TEXT NOT NULL,
@@ -356,13 +359,14 @@ const server = createServer(async (req, res) => {
       }
 
       const publish=db.transaction(() => {
-        const current=db.prepare("SELECT key_id,public_key,signature,expires_at FROM signed_prekeys WHERE device_id=?").get(deviceId);
-        if(current && current.key_id===sp.keyId) {
-          if(!Buffer.from(current.public_key).equals(spPublic) ||
-              !Buffer.from(current.signature).equals(spSignature) || current.expires_at!==sp.expiresAt)
+        const existingSigned=db.prepare("SELECT public_key,signature,expires_at FROM signed_prekeys WHERE device_id=? AND key_id=?").get(deviceId,sp.keyId);
+        if(existingSigned) {
+          if(!Buffer.from(existingSigned.public_key).equals(spPublic) ||
+              !Buffer.from(existingSigned.signature).equals(spSignature) || existingSigned.expires_at!==sp.expiresAt)
             throw new Error("signed_prekey_id_conflict");
         } else {
-          db.prepare("INSERT INTO signed_prekeys(device_id,key_id,public_key,signature,expires_at,published_at) VALUES(?,?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET key_id=excluded.key_id,public_key=excluded.public_key,signature=excluded.signature,expires_at=excluded.expires_at,published_at=excluded.published_at")
+          db.prepare("UPDATE signed_prekeys SET is_current=0 WHERE device_id=?").run(deviceId);
+          db.prepare("INSERT INTO signed_prekeys(device_id,key_id,public_key,signature,expires_at,published_at,is_current) VALUES(?,?,?,?,?,?,1)")
             .run(deviceId,sp.keyId,spPublic,spSignature,sp.expiresAt,now());
         }
         const add=db.prepare("INSERT INTO one_time_prekeys(device_id,key_id,public_key,signature,status,published_at) VALUES(?,?,?,?, 'available', ?) ON CONFLICT(device_id,key_id) DO NOTHING");
