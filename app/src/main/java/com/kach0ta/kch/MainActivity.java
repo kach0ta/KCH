@@ -72,6 +72,11 @@ public final class MainActivity extends Activity {
             renderHome();
             return;
         }
+        if("home".equals(currentScreen) && !"chats".equals(selectedTab)) {
+            selectedTab="chats";
+            renderHome();
+            return;
+        }
         if("home".equals(currentScreen)) {
             super.onBackPressed();
             return;
