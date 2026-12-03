@@ -1033,7 +1033,7 @@ public final class MainActivity extends Activity {
         String avatarCiphertext=profile.optString("avatarCiphertext","");
         int avatarVersion=profile.optInt("avatarVersion",0);
         if(avatarCiphertext.isEmpty()||avatarVersion<=0)return;
-        byte[] contentKey=loadAvatarContentKey(ownerId);
+        byte[] contentKey=loadAvatarContentKey(ownerId,avatarVersion);
         if(contentKey==null||contentKey.length!=32)return;
         String ownDeviceId=stableDeviceId();
         try{
@@ -1548,7 +1548,7 @@ public final class MainActivity extends Activity {
         if(!encoded.isEmpty()){
             try{
                 String accountId=myProfile.optString("id","");
-                byte[] key=loadAvatarContentKey(accountId);
+                byte[] key=loadAvatarContentKey(accountId,myProfile.optInt("avatarVersion",0));
                 if(key!=null){
                     byte[] bytes=EncryptedBlob.decrypt(encoded,key,avatarContext(accountId));
                     avatar.setImageBitmap(BitmapFactory.decodeByteArray(bytes,0,bytes.length));
@@ -1593,13 +1593,22 @@ public final class MainActivity extends Activity {
                     String ciphertext=EncryptedBlob.encrypt(bytes,contentKey,avatarContext(accountId));
                     String mime=getContentResolver().getType(data.getData());
                     if(!"image/jpeg".equals(mime)&&!"image/png".equals(mime)&&!"image/webp".equals(mime)) mime="image/jpeg";
+                    int expectedVersion=myProfile.optInt("avatarVersion",0)+1;
+                    String encodedContentKey=Base64.encodeToString(contentKey,Base64.NO_WRAP);
+                    String sealedKey=Aes256Gcm.encrypt(encodedContentKey,
+                            avatarKeyAad(accountId,expectedVersion));
+                    if(!prefs.edit().putString("avatar_key."+accountId+"."+expectedVersion,sealedKey).commit())
+                        throw new GeneralSecurityException("Unable to save the local avatar key.");
                     JSONObject body=new JSONObject();
                     body.put("avatarCiphertext",ciphertext);
                     body.put("avatarMime",mime);
                     JSONObject updated=request("POST","/v1/me/profile",body,sessionToken());
-                    String sealedKey=Aes256Gcm.encrypt(Base64.encodeToString(contentKey,Base64.NO_WRAP),
-                            avatarKeyAad(accountId));
-                    prefs.edit().putString("avatar_key."+accountId,sealedKey).commit();
+                    int returnedVersion=updated.optInt("avatarVersion",expectedVersion);
+                    if(returnedVersion!=expectedVersion){
+                        String corrected=Aes256Gcm.encrypt(encodedContentKey,avatarKeyAad(accountId,returnedVersion));
+                        if(!prefs.edit().putString("avatar_key."+accountId+"."+returnedVersion,corrected).commit())
+                            throw new GeneralSecurityException("Unable to save the updated avatar key.");
+                    }
                     myProfile=updated;
                     runOnUiThread(this::showAccount);
                  }catch(Exception e){runOnUiThread(()->handleSessionFailure(e));}
@@ -1631,13 +1640,24 @@ public final class MainActivity extends Activity {
         return ("KCH-LOCAL-AVATAR-KEY-V1:"+accountId).getBytes(StandardCharsets.UTF_8);
     }
 
-    private byte[] loadAvatarContentKey(String accountId) throws GeneralSecurityException {
+    private byte[] avatarKeyAad(String accountId,int version) {
+        return ("KCH-LOCAL-AVATAR-KEY-V2:"+accountId+":"+version).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private byte[] loadAvatarContentKey(String accountId,int version) throws GeneralSecurityException {
         if(accountId==null||accountId.isEmpty()) return null;
-        String sealed=prefs.getString("avatar_key."+accountId,null);
-        if(sealed==null) return null;
-        String encoded=Aes256Gcm.decrypt(sealed,avatarKeyAad(accountId));
+        String sealed=version>0?prefs.getString("avatar_key."+accountId+"."+version,null):null;
+        if(sealed!=null){
+            String encoded=Aes256Gcm.decrypt(sealed,avatarKeyAad(accountId,version));
+            byte[] key=Base64.decode(encoded,Base64.NO_WRAP);
+            if(key.length!=32)throw new GeneralSecurityException("Invalid local avatar key");
+            return key;
+        }
+        String legacy=prefs.getString("avatar_key."+accountId,null);
+        if(legacy==null)return null;
+        String encoded=Aes256Gcm.decrypt(legacy,avatarKeyAad(accountId));
         byte[] key=Base64.decode(encoded,Base64.NO_WRAP);
-        if(key.length!=32) throw new GeneralSecurityException("Invalid local avatar key");
+        if(key.length!=32)throw new GeneralSecurityException("Invalid legacy avatar key");
         return key;
     }
 
