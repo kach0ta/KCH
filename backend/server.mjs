@@ -665,17 +665,29 @@ const server = createServer(async (req, res) => {
     const conversationDeleteMatch = path.match(/^\/v1\/conversations\/([0-9a-f-]+)$/i);
     if (conversationDeleteMatch && req.method === "DELETE") {
       const conversationId = conversationDeleteMatch[1];
-      const member = db.prepare("SELECT 1 FROM conversation_members WHERE conversation_id = ? AND user_id = ?")
+      const conversation = db.prepare("SELECT owner_user_id FROM conversations WHERE id = ?")
+        .get(conversationId);
+      const member = db.prepare("SELECT role FROM conversation_members WHERE conversation_id = ? AND user_id = ?")
         .get(conversationId, me.id);
-      if (!member) return error(res, "not_found", 404);
+      if (!conversation || !member) return error(res, "not_found", 404);
       const leave = db.transaction(() => {
         db.prepare("DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?")
           .run(conversationId, me.id);
+        const nextOwner = conversation.owner_user_id === me.id
+          ? db.prepare("SELECT user_id FROM conversation_members WHERE conversation_id = ? ORDER BY joined_at, user_id LIMIT 1")
+              .get(conversationId)
+          : null;
         const remaining = db.prepare("SELECT COUNT(*) AS count FROM conversation_members WHERE conversation_id = ?")
           .get(conversationId).count;
         if (remaining === 0) {
           db.prepare("DELETE FROM conversations WHERE id = ?").run(conversationId);
           return { deleted: true, remainingMembers: 0 };
+        }
+        if (nextOwner) {
+          db.prepare("UPDATE conversations SET owner_user_id = ? WHERE id = ?")
+            .run(nextOwner.user_id, conversationId);
+          db.prepare("UPDATE conversation_members SET role = 'owner' WHERE conversation_id = ? AND user_id = ?")
+            .run(conversationId, nextOwner.user_id);
         }
         return { deleted: false, remainingMembers: remaining };
       });
