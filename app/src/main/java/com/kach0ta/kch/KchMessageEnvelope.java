@@ -116,6 +116,7 @@ public final class KchMessageEnvelope {
      * checked its fingerprint against the locally pinned identity.
      */
     public static String decrypt(JSONObject envelope, String expectedConversationId,
+                                 String expectedSenderUserId, String expectedSenderDeviceId,
                                  String expectedRecipientUserId, String expectedRecipientDeviceId,
                                  String expectedPreKeyId, PrivateKey recipientPreKeyPrivate,
                                  byte[] senderIdentityPublic)
@@ -135,6 +136,8 @@ public final class KchMessageEnvelope {
         String recipientDeviceId = required(envelope, "recipientDeviceId");
         String preKeyId = required(envelope, "recipientPreKeyId");
         if (!expectedConversationId.equals(conversationId) ||
+                !expectedSenderUserId.equals(senderUserId) ||
+                !expectedSenderDeviceId.equals(senderDeviceId) ||
                 !expectedRecipientUserId.equals(recipientUserId) ||
                 !expectedRecipientDeviceId.equals(recipientDeviceId) ||
                 !expectedPreKeyId.equals(preKeyId)) {
