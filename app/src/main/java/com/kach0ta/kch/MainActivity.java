@@ -70,6 +70,9 @@ public final class MainActivity extends Activity {
     private JSONObject myProfile=new JSONObject();
     private String currentScreen="auth";
     private String activeSelfConversationId="";
+    private String activeConversationId="";
+    private String activeConversationTitle="";
+    private String activeConversationKind="";
     private LinearLayout selfMessageList;
     private EditText selfMessageInput;
     private TextView selfChatStatus;
@@ -94,7 +97,9 @@ public final class MainActivity extends Activity {
             if(settingsSubpage) showSettings(); else renderHome();
             return;
         }
-        if("self_chat".equals(currentScreen)) {
+        if("self_chat".equals(currentScreen) || "conversation".equals(currentScreen)) {
+            activeConversationId="";
+            activeSelfConversationId="";
             renderHome();
             return;
         }
@@ -461,7 +466,7 @@ public final class MainActivity extends Activity {
             avatar.setBackground(glass(0xFF7560B8,0xFF32718B,50));
         }
         card.setOnLongClickListener(v->{if(!chatSelectionMode){chatSelectionMode=true;selectedChats.clear();}toggleChatSelection(id);return true;});
-        card.setOnClickListener(v->{if(chatSelectionMode)toggleChatSelection(id);else showStatus("Защищённый обмен с другими пользователями подключаем следующим этапом. Избранное уже работает локально зашифрованно.");});
+        card.setOnClickListener(v->{if(chatSelectionMode)toggleChatSelection(id);else openConversation(id,title,kind);});
     }
 
     private void toggleChatSelection(String id) { if(selectedChats.contains(id))selectedChats.remove(id);else selectedChats.add(id);if(selectedChats.isEmpty())chatSelectionMode=false;renderHome(); }
@@ -538,6 +543,100 @@ public final class MainActivity extends Activity {
         empty.addView(orb);
         add(empty,label(title,18,WHITE,true),10);
         add(empty,label(subtitle,12,MUTED,false),5);
+    }
+
+    private String trustedDevicePrefKey(String userId,String deviceId) {
+        return "trusted_device."+userId+"."+deviceId;
+    }
+
+    private void openConversation(String id,String title,String kind) {
+        activeConversationId=id;
+        activeConversationTitle=title;
+        activeConversationKind=kind;
+        currentScreen="conversation";
+        base("ЗАЩИЩЁННЫЙ ДИАЛОГ");
+        LinearLayout card=panel();add(root,card,8);
+        add(card,label(title,20,WHITE,true),2);
+        add(card,label("Сначала сверяем ключи устройств участников. Отпечаток нужно сравнить с человеком лично или по другому доверенному каналу.",12,MUTED,false),8);
+        TextView statusLine=label("Получаем участников и ключи…",11,CYAN,false);add(card,statusLine,10);
+        LinearLayout devices=new LinearLayout(this);devices.setOrientation(LinearLayout.VERTICAL);add(card,devices,4);
+        Button refresh=button("ПРОВЕРИТЬ КЛЮЧИ",PANEL2,WHITE);add(card,refresh,12);
+        refresh.setOnClickListener(v->loadConversationDevices(id,devices,statusLine));
+        add(card,label("Отправка сообщений будет включена после завершения проверки ключей и подключения защищённого обмена.",11,MUTED,false),14);
+        Button back=button("НАЗАД К ЧАТАМ",PANEL2,WHITE);add(card,back,14);back.setOnClickListener(v->{activeConversationId="";renderHome();});
+        footer();
+        loadConversationDevices(id,devices,statusLine);
+    }
+
+    private void loadConversationDevices(String conversationId,LinearLayout devices,TextView statusLine) {
+        devices.removeAllViews();
+        statusLine.setText("Проверяем участников и их ключи…");
+        io.execute(()->{
+            try {
+                String token=sessionToken();
+                JSONObject me=request("GET","/v1/me",null,token);
+                String myId=me.optString("id","");
+                JSONObject membersResponse=request("GET","/v1/conversations/"+conversationId+"/members",null,token);
+                JSONArray members=membersResponse.optJSONArray("members");
+                ArrayList<JSONObject> peers=new ArrayList<>();
+                if(members!=null)for(int i=0;i<members.length();i++){
+                    JSONObject member=members.optJSONObject(i);
+                    if(member!=null&&!myId.equals(member.optString("userId","")))peers.add(member);
+                }
+                ArrayList<PreKeyApiClient.DeviceBundle> bundles=new ArrayList<>();
+                ArrayList<String> owners=new ArrayList<>();
+                for(JSONObject peer:peers){
+                    String userId=peer.optString("userId","");
+                    List<PreKeyApiClient.DeviceBundle> found=PreKeyApiClient.fetchDeviceBundles(API,conversationId,userId,token);
+                    for(PreKeyApiClient.DeviceBundle bundle:found){bundles.add(bundle);owners.add(peer.optString("username",userId));}
+                }
+                runOnUiThread(()->{
+                    if(!"conversation".equals(currentScreen)||!conversationId.equals(activeConversationId))return;
+                    devices.removeAllViews();
+                    if(bundles.isEmpty()){
+                        statusLine.setText("У собеседника пока нет зарегистрированного устройства с опубликованными ключами.");
+                        return;
+                    }
+                    int trusted=0;
+                    for(int i=0;i<bundles.size();i++){
+                        PreKeyApiClient.DeviceBundle bundle=bundles.get(i);
+                        String owner=owners.get(i);
+                        String key=trustedDevicePrefKey(bundle.accountId,bundle.deviceId);
+                        String saved=prefs.getString(key,"");
+                        boolean matches=saved.equals(bundle.identityFingerprint);
+                        if(matches)trusted++;
+                        LinearLayout deviceCard=panel();add(devices,deviceCard,8);
+                        add(deviceCard,label("@"+owner+" · устройство",13,WHITE,true),2);
+                        TextView fingerprint=label(bundle.identityFingerprint,11,CYAN,false);
+                        fingerprint.setTextIsSelectable(true);
+                        add(deviceCard,fingerprint,7);
+                        add(deviceCard,label("Одноразовых ключей: "+bundle.availableOneTimePreKeys,10,MUTED,false),6);
+                        if(matches){
+                            add(deviceCard,label("Отпечаток совпадает с сохранённым.",11,ACID,true),8);
+                        }else{
+                            add(deviceCard,label(saved.isEmpty()?"Сверь этот отпечаток с собеседником перед подтверждением.":"КЛЮЧ ИЗМЕНИЛСЯ. Не подтверждай его, пока не сверишь новый отпечаток.",11,0xFFFFB36B,true),8);
+                            Button pin=button(saved.isEmpty()?"Я СВЕРИЛ ОТПЕЧАТОК":"ПОДТВЕРДИТЬ НОВЫЙ КЛЮЧ",PURPLE,WHITE);
+                            add(deviceCard,pin,8);
+                            pin.setOnClickListener(v->new android.app.AlertDialog.Builder(MainActivity.this)
+                                    .setTitle("Подтвердить устройство?")
+                                    .setMessage("Подтверди только если полный отпечаток выше совпадает с тем, который собеседник показал тебе по независимому каналу. Иначе переписка может быть перехвачена.")
+                                    .setNegativeButton("ОТМЕНА",(dialog,which)->{})
+                                    .setPositiveButton("ПОДТВЕРЖДАЮ",(dialog,which)->{
+                                        prefs.edit().putString(key,bundle.identityFingerprint).apply();
+                                        loadConversationDevices(conversationId,devices,statusLine);
+                                    }).show());
+                        }
+                    }
+                    statusLine.setText("Устройств: "+bundles.size()+" · подтверждено: "+trusted);
+                });
+            }catch(Exception e){
+                runOnUiThread(()->{
+                    if(!"conversation".equals(currentScreen)||!conversationId.equals(activeConversationId))return;
+                    statusLine.setText(message(e));
+                    if(isUnauthorized(e))handleSessionFailure(e);
+                });
+            }
+        });
     }
 
     private void showSelfChat(String id) {
