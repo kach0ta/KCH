@@ -660,7 +660,7 @@ public final class MainActivity extends Activity {
         refresh.setOnClickListener(v->loadSelfMessages());
         send.setOnClickListener(v->sendSelfMessage());
         selfMessageInput.setOnEditorActionListener((v,action,event)->{sendSelfMessage();return true;});
-        Button back=button("НАЗАД К ЧАТАМ",PANEL2,WHITE);add(card,back,14);back.setOnClickListener(v->renderHome());
+        Button back=button("НАЗАД К ЧАТАМ",PANEL2,WHITE);add(card,back,14);back.setOnClickListener(v->{activeSelfConversationId="";renderHome();});
         footer();
         loadSelfMessages();
     }
