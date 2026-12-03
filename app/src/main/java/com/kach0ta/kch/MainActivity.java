@@ -46,6 +46,12 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final String API = "https://kch-api.de2.netrun.io";
     private static final int BG=Color.rgb(9,11,20), PANEL=Color.rgb(25,29,48);
+    private static final int FLAKE_COUNT=42;
+    private static final float[] snowX=new float[FLAKE_COUNT], snowY=new float[FLAKE_COUNT], snowSpeed=new float[FLAKE_COUNT], snowRadius=new float[FLAKE_COUNT], snowDrift=new float[FLAKE_COUNT];
+    private static final Random snowRandom=new Random(0x4B4348);
+    private static boolean snowInitialized=false;
+    private static int snowLastWidth=0,snowLastHeight=0;
+    private static long snowLastFrameTime=0;
     private static final int PANEL2=Color.rgb(34,39,64), PURPLE=Color.rgb(169,126,255);
     private static final int ACID=Color.rgb(194,255,92), CYAN=Color.rgb(130,211,255);
     private static final int WHITE=Color.rgb(245,246,255), MUTED=Color.rgb(166,174,198);
@@ -826,6 +832,7 @@ public final class MainActivity extends Activity {
         prefs.edit().remove("token_enc").remove("token").remove("username")
                 .remove("registered_device_account").apply();
         cachedChats=new JSONArray();
+        chatsLoaded=false;chatsLoading=false;selectedChats.clear();chatSelectionMode=false;
         myProfile=new JSONObject();
         selectedTab="chats";
         showAuth();
@@ -1009,12 +1016,6 @@ public final class MainActivity extends Activity {
 
     private final class SnowfallView extends View {
         private final Paint snowPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
-        private static final int FLAKE_COUNT=42;
-        private static final float[] x=new float[FLAKE_COUNT], y=new float[FLAKE_COUNT], speed=new float[FLAKE_COUNT], radius=new float[FLAKE_COUNT], drift=new float[FLAKE_COUNT];
-        private static final Random random=new Random(0x4B4348);
-        private static boolean initialized=false;
-        private static int lastWidth=0,lastHeight=0;
-        private static long lastFrameTime=0;
         SnowfallView(Context context) {
             super(context);
             setWillNotDraw(false);
@@ -1026,15 +1027,15 @@ public final class MainActivity extends Activity {
         @Override protected void onSizeChanged(int w,int h,int oldw,int oldh) {
             super.onSizeChanged(w,h,oldw,oldh);
             float density=getResources().getDisplayMetrics().density;
-            if(!initialized){for(int i=0;i<x.length;i++){x[i]=random.nextFloat()*Math.max(1,w);y[i]=random.nextFloat()*Math.max(1,h);speed[i]=(18f+random.nextFloat()*28f)*density;radius[i]=(0.7f+random.nextFloat()*1.5f)*density;drift[i]=(random.nextFloat()-.5f)*14f*density;}initialized=true;}
-            else if(lastWidth>0&&lastHeight>0&&(lastWidth!=w||lastHeight!=h)){float sx=(float)w/lastWidth,sy=(float)h/lastHeight;for(int i=0;i<x.length;i++){x[i]*=sx;y[i]*=sy;}}
-            lastWidth=w;lastHeight=h;
+            if(!snowInitialized){for(int i=0;i<FLAKE_COUNT;i++){snowX[i]=snowRandom.nextFloat()*Math.max(1,w);snowY[i]=snowRandom.nextFloat()*Math.max(1,h);snowSpeed[i]=(18f+snowRandom.nextFloat()*28f)*density;snowRadius[i]=(0.7f+snowRandom.nextFloat()*1.5f)*density;snowDrift[i]=(snowRandom.nextFloat()-.5f)*14f*density;}snowInitialized=true;}
+            else if(snowLastWidth>0&&snowLastHeight>0&&(snowLastWidth!=w||snowLastHeight!=h)){float sx=(float)w/snowLastWidth,sy=(float)h/snowLastHeight;for(int i=0;i<FLAKE_COUNT;i++){snowX[i]*=sx;snowY[i]*=sy;}}
+            snowLastWidth=w;snowLastHeight=h;
         }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             if(!initialized||!prefs.getBoolean("snow_enabled",true))return;
-            float w=getWidth(),h=getHeight();long now=SystemClock.uptimeMillis();if(lastFrameTime==0)lastFrameTime=now;float dt=Math.min(0.05f,Math.max(0f,(now-lastFrameTime)/1000f));lastFrameTime=now;
-            for(int i=0;i<x.length;i++){canvas.drawCircle(x[i],y[i],radius[i],snowPaint);y[i]+=speed[i]*dt;x[i]+=drift[i]*dt;if(y[i]>h+dp(4)){y[i]=-dp(4);x[i]=random.nextFloat()*Math.max(1,w);}if(x[i]<-dp(4))x[i]=w+dp(4);if(x[i]>w+dp(4))x[i]=-dp(4);}
+            float w=getWidth(),h=getHeight();long now=SystemClock.uptimeMillis();if(snowLastFrameTime==0)snowLastFrameTime=now;float dt=Math.min(0.05f,Math.max(0f,(now-snowLastFrameTime)/1000f));snowLastFrameTime=now;
+            for(int i=0;i<FLAKE_COUNT;i++){canvas.drawCircle(snowX[i],snowY[i],snowRadius[i],snowPaint);snowY[i]+=snowSpeed[i]*dt;snowX[i]+=snowDrift[i]*dt;if(snowY[i]>h+dp(4)){snowY[i]=-dp(4);snowX[i]=snowRandom.nextFloat()*Math.max(1,w);}if(snowX[i]<-dp(4))snowX[i]=w+dp(4);if(snowX[i]>w+dp(4))snowX[i]=-dp(4);}
             postInvalidateDelayed(16);
         }
     }
