@@ -559,7 +559,7 @@ public final class MainActivity extends Activity {
         }
     }
     private void addSelectionToolbar(){
-        LinearLayout bar=panel();chatSelectionBar=bar;add(content,bar,6);
+        LinearLayout bar=panel();chatSelectionBar=bar;LinearLayout.LayoutParams barParams=params();barParams.topMargin=dp(6);content.addView(bar,0,barParams);
         chatSelectionCount=label("Выбрано: "+selectedChats.size(),13,ACID,true);add(bar,chatSelectionCount,2);
         LinearLayout actions=new LinearLayout(this);actions.setOrientation(0);add(bar,actions,8);
         Button pin=button("ЗАКРЕПИТЬ",PANEL2,WHITE);actions.addView(pin,new LinearLayout.LayoutParams(0,dp(44),1));
@@ -734,7 +734,8 @@ public final class MainActivity extends Activity {
                 String id=result.optString("id","");
                 runOnUiThread(()->{
                     if(id.isEmpty()){showStatus(tx("Сервер не вернул ID диалога.","Server did not return a conversation ID."));return;}
-                    chatsLoaded=false;
+                    JSONObject localChat=new JSONObject();
+                    try{localChat.put("id",id);localChat.put("kind","direct");localChat.put("title","@"+usernameValue);localChat.put("role","member");cachedChats.put(localChat);chatsLoaded=true;}catch(Exception ignored){}
                     openConversation(id,"@"+usernameValue,"direct");
                 });
             } catch(Exception e) {
