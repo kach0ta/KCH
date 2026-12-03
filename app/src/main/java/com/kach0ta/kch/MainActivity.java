@@ -106,7 +106,7 @@ public final class MainActivity extends Activity {
         add(root,panel,8);
         add(panel,label("Связь без лишнего шума.",23,WHITE,true),2);
         add(panel,label("Войди или создай аккаунт K.C.H.",13,MUTED,false),7);
-        username=field("Имя пользователя",false);
+        username=field("Юзернейм (@ можно не вводить)",false);
         add(panel,username,18);
         password=field("Пароль",true);
         add(panel,password,10);
@@ -647,6 +647,13 @@ public final class MainActivity extends Activity {
     }
 
     private void logoutAccount() {
+        String token=sessionToken();
+        if(token!=null) {
+            io.execute(()->{
+                try { request("POST","/v1/auth/logout",new JSONObject(),token); }
+                catch(Exception ignored) {}
+            });
+        }
         prefs.edit().remove("token_enc").remove("token").remove("username")
                 .remove("registered_device_account").apply();
         cachedChats=new JSONArray();
