@@ -604,6 +604,7 @@ public final class MainActivity extends Activity {
             activeConversationId="";
             conversationMessageList=null;conversationMessageInput=null;
             conversationMessageStatus=null;conversationMessageScroll=null;
+            conversationSending=false;
             renderHome();
         });
         footer();
