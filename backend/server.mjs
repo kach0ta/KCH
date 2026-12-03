@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_salt TEXT NOT NULL,
   display_name TEXT NOT NULL,
   created_at INTEGER NOT NULL,
+  last_active_at INTEGER,
   disabled_at INTEGER,
   avatar_ciphertext TEXT,
   avatar_mime TEXT,
@@ -133,6 +134,7 @@ if (!claimColumns.includes("signed_key_id")) {
   db.exec("ALTER TABLE prekey_claims ADD COLUMN signed_key_id TEXT");
 }
 const userColumns = db.prepare("PRAGMA table_info(users)").all().map(c => c.name);
+if (!userColumns.includes("last_active_at")) db.exec("ALTER TABLE users ADD COLUMN last_active_at INTEGER");
 if (!userColumns.includes("avatar_data")) db.exec("ALTER TABLE users ADD COLUMN avatar_data TEXT");
 if (!userColumns.includes("avatar_ciphertext")) db.exec("ALTER TABLE users ADD COLUMN avatar_ciphertext TEXT");
 if (!userColumns.includes("avatar_mime")) db.exec("ALTER TABLE users ADD COLUMN avatar_mime TEXT");
@@ -177,11 +179,13 @@ async function readJson(req, maxBytes = 65536) {
 function currentUser(req) {
   const raw = req.headers.authorization?.replace(/^Bearer\s+/i, "");
   if (!raw) return null;
-  return db.prepare(`
+  const user = db.prepare(`
     SELECT u.id, u.username, u.display_name, u.avatar_ciphertext, u.avatar_mime, u.avatar_version, u.avatar_updated_at
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled_at IS NULL
   `).get(sha(raw), now()) || null;
+  if (user) db.prepare("UPDATE users SET last_active_at = ? WHERE id = ?").run(now(), user.id);
+  return user;
 }
 function createSession(userId) {
   const value = token();
