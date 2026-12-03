@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   password_salt TEXT NOT NULL,
   display_name TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','moderator','root_admin')),
   created_at INTEGER NOT NULL,
   last_active_at INTEGER,
   disabled_at INTEGER,
@@ -126,6 +127,20 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conversation_created ON messages(conversation_id, created_at);
+CREATE TABLE IF NOT EXISTS moderator_applications (
+  user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  reason TEXT NOT NULL CHECK (length(reason) BETWEEN 20 AND 2000),
+  status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
+  created_at INTEGER NOT NULL,
+  reviewed_at INTEGER,
+  reviewed_by TEXT REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_moderator_applications_status ON moderator_applications(status, created_at);
+CREATE TABLE IF NOT EXISTS root_bootstrap_state (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  consumed_at INTEGER
+);
+INSERT OR IGNORE INTO root_bootstrap_state(id, consumed_at) VALUES(1, NULL);
 `);
 
 const claimColumns = db.prepare("PRAGMA table_info(prekey_claims)").all().map(c => c.name);
@@ -134,6 +149,7 @@ if (!claimColumns.includes("signed_key_id")) {
   db.exec("ALTER TABLE prekey_claims ADD COLUMN signed_key_id TEXT");
 }
 const userColumns = db.prepare("PRAGMA table_info(users)").all().map(c => c.name);
+if (!userColumns.includes("role")) db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
 if (!userColumns.includes("last_active_at")) db.exec("ALTER TABLE users ADD COLUMN last_active_at INTEGER");
 if (!userColumns.includes("avatar_data")) db.exec("ALTER TABLE users ADD COLUMN avatar_data TEXT");
 if (!userColumns.includes("avatar_ciphertext")) db.exec("ALTER TABLE users ADD COLUMN avatar_ciphertext TEXT");
@@ -180,7 +196,7 @@ function currentUser(req) {
   const raw = req.headers.authorization?.replace(/^Bearer\s+/i, "");
   if (!raw) return null;
   const user = db.prepare(`
-    SELECT u.id, u.username, u.display_name, u.avatar_ciphertext, u.avatar_mime, u.avatar_version, u.avatar_updated_at
+    SELECT u.id, u.username, u.display_name, u.role, u.avatar_ciphertext, u.avatar_mime, u.avatar_version, u.avatar_updated_at
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled_at IS NULL
   `).get(sha(raw), now()) || null;
