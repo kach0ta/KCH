@@ -594,6 +594,7 @@ public final class MainActivity extends Activity {
                         bundles.add(bundle);owners.add(peer.optString("username",userId));
                     }
                 }
+                shareAvatarKeyWithDevices(myId,conversationId,bundles,token);
                 runOnUiThread(()->{
                     if(!"conversation".equals(currentScreen)||!conversationId.equals(activeConversationId))return;
                     devices.removeAllViews();
@@ -641,6 +642,46 @@ public final class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    /**
+     * Shares the current avatar content key only with devices whose identity
+     * fingerprints were independently pinned by this user. The server receives
+     * only a signed, recipient-specific encrypted envelope.
+     */
+    private void shareAvatarKeyWithDevices(String ownerId,String conversationId,
+                                           List<PreKeyApiClient.DeviceBundle> devices,
+                                           String token) throws Exception {
+        JSONObject profile=request("GET","/v1/me",null,token);
+        String avatarCiphertext=profile.optString("avatarCiphertext","");
+        int avatarVersion=profile.optInt("avatarVersion",0);
+        if(avatarCiphertext.isEmpty()||avatarVersion<=0)return;
+        byte[] contentKey=loadAvatarContentKey(ownerId);
+        if(contentKey==null||contentKey.length!=32)return;
+        String ownDeviceId=stableDeviceId();
+        try{
+            String aadConversation="KCH-AVATAR-KEY-"+ownerId+"-"+avatarVersion;
+            for(PreKeyApiClient.DeviceBundle device:devices){
+                String pinned=prefs.getString(trustedDevicePrefKey(device.accountId,device.deviceId),"");
+                if(pinned.isEmpty()||!pinned.equals(device.identityFingerprint))continue;
+                PreKeyApiClient.TrustedDeviceBundle trusted=device.verifyAndTrust(
+                        pinned,System.currentTimeMillis()/1000L);
+                if(trusted==null)continue;
+                SignedPreKeyBundle prekey=trusted.getSignedPreKey();
+                JSONObject envelope=KchMessageEnvelope.encrypt(
+                        Base64.encodeToString(contentKey,Base64.NO_WRAP),
+                        aadConversation,ownerId,ownDeviceId,
+                        device.accountId,device.deviceId,prekey.keyId,
+                        prekey.getPublicKeyEncoded());
+                JSONObject body=new JSONObject();
+                body.put("avatarVersion",avatarVersion);
+                body.put("envelopeCiphertext",envelope.toString());
+                request("POST","/v1/me/avatar-keys/"+device.accountId+"/"+device.deviceId,
+                        body,token);
+            }
+        }finally{
+            java.util.Arrays.fill(contentKey,(byte)0);
+        }
     }
 
     private void showSelfChat(String id) {
