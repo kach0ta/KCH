@@ -5,6 +5,9 @@ import android.content.Intent;
 import android.graphics.BitmapFactory;
 import android.util.Base64;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -35,6 +38,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Random;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -100,7 +104,13 @@ public final class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(18),dp(22),dp(18),dp(22));
         scroll.addView(root);
-        setContentView(scroll);
+        FrameLayout frame=new FrameLayout(this);
+        frame.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
+        if(prefs.getBoolean("snow_enabled",true)) {
+            SnowfallView snow=new SnowfallView(this);
+            frame.addView(snow,new FrameLayout.LayoutParams(-1,-1));
+        }
+        setContentView(frame);
         TextView section=label(subtitle,10,ACID,true);
         section.setLetterSpacing(.12f);
         add(root,section,18);
@@ -337,7 +347,6 @@ public final class MainActivity extends Activity {
         tabs.setBackground(glass(0x6620243A,0x66292B49,24));
         add(root,tabs,14);
         addTab(tabs,"Чаты","chats");
-        addTab(tabs,"Избранное","favorites");
         addTab(tabs,"Каналы","channels");
 
         content=new LinearLayout(this);
@@ -368,6 +377,7 @@ public final class MainActivity extends Activity {
         if("chats".equals(selectedTab)){
             add(content,label("ПОСЛЕДНИЕ ДИАЛОГИ",10,MUTED,true),0);
             add(content,label("Удерживай чат, чтобы закрепить его вверху списка.",10,MUTED,false),4);
+            addFavoritesChatCard();
             if(cachedChats.length()==0){emptyState("Пока тихо","Создай диалог, и он появится здесь.");return;}
             ArrayList<JSONObject> ordered=new ArrayList<>();
             for(int i=0;i<cachedChats.length();i++){JSONObject c=cachedChats.optJSONObject(i);if(c!=null)ordered.add(c);}
@@ -379,13 +389,27 @@ public final class MainActivity extends Activity {
                 if(title.isEmpty())title=kind.equals("direct")?"Личный чат":kind.equals("group")?"Группа":"Приватный канал";
                 addChatCard(c.optString("id"),title,kind.equals("direct")?"ЛИЧНЫЙ ДИАЛОГ":kind.equals("group")?"ГРУППА":"КАНАЛ",c.optString("role","member"));
             }
-        }else if("favorites".equals(selectedTab)){
-            emptyState("Избранное","Твои заметки и сообщения самому себе.");
-            Button self=button("ОТКРЫТЬ МОЙ ЧАТ",PURPLE,WHITE);add(content,self,10);
-            self.setOnClickListener(v->openSelfChat());
         }else{
             emptyState("Каналы","Твои приватные каналы будут здесь.");
         }
+    }
+
+    private void addFavoritesChatCard() {
+        LinearLayout card=panel();
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams p=params();p.topMargin=dp(9);content.addView(card,p);
+        TextView avatar=label("★",20,ACID,true);
+        avatar.setGravity(Gravity.CENTER);
+        avatar.setBackground(glass(0xCC604E91,0xCC32718B,50));
+        card.addView(avatar,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        LinearLayout details=new LinearLayout(this);details.setOrientation(1);
+        LinearLayout.LayoutParams detailsParams=new LinearLayout.LayoutParams(0,-2,1);
+        detailsParams.leftMargin=dp(12);card.addView(details,detailsParams);
+        details.addView(label("Избранное",15,WHITE,true));
+        add(details,label("Личный чат · заметки и сообщения себе",10,MUTED,false),4);
+        card.addView(label("›",22,CYAN,false));
+        card.setOnClickListener(v->openSelfChat());
     }
 
     private void addChatCard(String id,String title,String kind,String role) {
@@ -449,6 +473,7 @@ public final class MainActivity extends Activity {
         });
         settingsItem(panel,"ПРОВЕРКА","Ключ устройства, подписи и локальное хранение",this::showChecks);
         settingsItem(panel,"ТЕМЫ И ЯЗЫКИ","Оформление и язык приложения",this::showAppearance);
+        settingsItem(panel,"СНЕЖНАЯ АНИМАЦИЯ","Включение и выключение падающего снега",this::showSnowSettings);
         settingsItem(panel,"УВЕДОМЛЕНИЯ","Настройки оповещений",()->showSettingsInfo(
                 "УВЕДОМЛЕНИЯ","Раздел подготовлен. Управление уведомлениями добавим вместе с поддержкой уведомлений на сервере."));
         settingsItem(panel,"ПРИВАТНОСТЬ","Сессии и параметры конфиденциальности",()->showSettingsInfo(
@@ -492,6 +517,25 @@ public final class MainActivity extends Activity {
         add(card,label("Другие языки пока не подключены.",12,MUTED,false),5);
         Button back=button("НАЗАД К НАСТРОЙКАМ",PANEL2,WHITE);
         add(card,back,18);
+        back.setOnClickListener(v->showSettings());
+        footer();
+    }
+
+    private void showSnowSettings() {
+        currentScreen="settings";
+        settingsSubpage=true;
+        base("СНЕЖНАЯ АНИМАЦИЯ");
+        LinearLayout card=panel();add(root,card,8);
+        boolean enabled=prefs.getBoolean("snow_enabled",true);
+        add(card,label("Снег поверх интерфейса",17,WHITE,true),4);
+        add(card,label("Небольшие полупрозрачные снежинки. Анимация работает только пока открыт экран приложения.",12,MUTED,false),8);
+        Button toggle=button(enabled?"ВЫКЛЮЧИТЬ СНЕГ":"ВКЛЮЧИТЬ СНЕГ",PURPLE,WHITE);
+        add(card,toggle,14);
+        toggle.setOnClickListener(v->{
+            prefs.edit().putBoolean("snow_enabled",!enabled).apply();
+            showSnowSettings();
+        });
+        Button back=button("НАЗАД К НАСТРОЙКАМ",PANEL2,WHITE);add(card,back,10);
         back.setOnClickListener(v->showSettings());
         footer();
     }
@@ -928,6 +972,45 @@ public final class MainActivity extends Activity {
         if(m.contains("password_invalid_characters"))return "В пароле разрешены только английские буквы, цифры и _.";
         if(m.contains("server_error"))return "Ошибка на сервере. Попробуй позже.";
         return "Не удалось выполнить запрос: "+m;
+    }
+
+    private final class SnowfallView extends View {
+        private final Paint snowPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Random random=new Random(0x4B4348);
+        private final float[] x=new float[42], y=new float[42], speed=new float[42], radius=new float[42], drift=new float[42];
+        private boolean initialized=false;
+        SnowfallView(Context context) {
+            super(context);
+            setWillNotDraw(false);
+            setClickable(false);
+            snowPaint.setColor(Color.WHITE);
+            snowPaint.setStyle(Paint.Style.FILL);
+        }
+        @Override protected void onSizeChanged(int w,int h,int oldw,int oldh) {
+            super.onSizeChanged(w,h,oldw,oldh);
+            for(int i=0;i<x.length;i++) {
+                x[i]=random.nextFloat()*Math.max(1,w);
+                y[i]=random.nextFloat()*Math.max(1,h);
+                speed[i]=dp(1)+random.nextFloat()*dp(2.1f);
+                radius[i]=dp(0.7f)+random.nextFloat()*dp(1.5f);
+                drift[i]=(random.nextFloat()-.5f)*dp(0.8f);
+            }
+            initialized=true;
+        }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if(!initialized||!prefs.getBoolean("snow_enabled",true))return;
+            float w=getWidth(),h=getHeight();
+            for(int i=0;i<x.length;i++) {
+                canvas.drawCircle(x[i],y[i],radius[i],snowPaint);
+                y[i]+=speed[i];
+                x[i]+=drift[i];
+                if(y[i]>h+dp(4)){y[i]=-dp(4);x[i]=random.nextFloat()*Math.max(1,w);}
+                if(x[i]<-dp(4))x[i]=w+dp(4);
+                if(x[i]>w+dp(4))x[i]=-dp(4);
+            }
+            postInvalidateDelayed(42);
+        }
     }
 
     private LinearLayout panel(){
