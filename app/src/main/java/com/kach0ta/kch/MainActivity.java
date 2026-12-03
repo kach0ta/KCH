@@ -67,8 +67,11 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        if("account".equals(currentScreen)||"settings".equals(currentScreen)||
-                "self_chat".equals(currentScreen)) {
+        if("account".equals(currentScreen)) {
+            if(accountOpenedFromSettings) showSettings(); else renderHome();
+            return;
+        }
+        if("settings".equals(currentScreen)||"self_chat".equals(currentScreen)) {
             renderHome();
             return;
         }
@@ -342,12 +345,8 @@ public final class MainActivity extends Activity {
         bottom.setPadding(dp(8),dp(10),dp(8),dp(10));
         bottom.setBackground(glass(0xDD242942,0xCC302B52,22));
         add(root,bottom,22);
-        Button account=button("◉  МОЙ ПРОФИЛЬ",PANEL2,WHITE);
-        bottom.addView(account,new LinearLayout.LayoutParams(0,dp(48),1));
-        account.setOnClickListener(v->{ io.execute(()->{try{myProfile=request("GET","/v1/me",null,sessionToken());}catch(Exception ignored){} runOnUiThread(this::showAccount);}); });
         Button settings=button("⚙  НАСТРОЙКИ",PANEL2,WHITE);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);
-        lp.leftMargin=dp(8);bottom.addView(settings,lp);
+        bottom.addView(settings,new LinearLayout.LayoutParams(-1,dp(48)));
         settings.setOnClickListener(v->showSettings());
         footer();
     }
@@ -424,9 +423,102 @@ public final class MainActivity extends Activity {
         footer();
     }
 
+    private boolean accountOpenedFromSettings=false;
+
     private void showSettings() {
         currentScreen="settings";
         base("НАСТРОЙКИ");
+        LinearLayout panel=panel();
+        add(root,panel,8);
+        add(panel,label("РАЗДЕЛЫ",10,ACID,true),2);
+        add(panel,label("Настрой всё в одном месте.",17,WHITE,true),8);
+
+        settingsItem(panel,"МОЙ ПРОФИЛЬ","Аватар, юзернейм и отображаемое имя",()->{
+            accountOpenedFromSettings=true;
+            io.execute(()->{
+                try{myProfile=request("GET","/v1/me",null,sessionToken());}
+                catch(Exception ignored){}
+                runOnUiThread(this::showAccount);
+            });
+        });
+        settingsItem(panel,"ПРОВЕРКА","Ключ устройства, подписи и локальное хранение",this::showChecks);
+        settingsItem(panel,"ТЕМЫ И ЯЗЫКИ","Оформление и язык приложения",this::showAppearance);
+        settingsItem(panel,"УВЕДОМЛЕНИЯ","Настройки оповещений",()->showSettingsInfo(
+                "УВЕДОМЛЕНИЯ","Раздел подготовлен. Управление уведомлениями добавим вместе с поддержкой уведомлений на сервере."));
+        settingsItem(panel,"ПРИВАТНОСТЬ","Сессии и параметры конфиденциальности",()->showSettingsInfo(
+                "ПРИВАТНОСТЬ","Здесь появятся управление активными устройствами и дополнительные параметры приватности. История переписки не хранится в облачной резервной копии."));
+        settingsItem(panel,"О ПРИЛОЖЕНИИ","Версия, состав и состояние проекта",this::showAbout);
+
+        Button logout=button("ВЫЙТИ ИЗ АККАУНТА",0xFF6B344A,WHITE);
+        add(panel,logout,18);
+        logout.setOnClickListener(v->logoutAccount());
+        Button back=button("НАЗАД К ЧАТАМ",PANEL2,WHITE);
+        add(panel,back,10);
+        back.setOnClickListener(v->renderHome());
+        footer();
+    }
+
+    private void settingsItem(LinearLayout parent,String title,String description,Runnable action) {
+        LinearLayout item=panel();
+        add(parent,item,9);
+        item.setPadding(dp(14),dp(12),dp(14),dp(12));
+        TextView heading=label(title,13,WHITE,true);
+        item.addView(heading);
+        TextView detail=label(description,11,MUTED,false);
+        add(item,detail,4);
+        item.setOnClickListener(v->action.run());
+        item.setFocusable(true);
+        item.setClickable(true);
+    }
+
+    private void showAppearance() {
+        currentScreen="settings";
+        base("ТЕМЫ И ЯЗЫКИ");
+        LinearLayout card=panel();
+        add(root,card,8);
+        add(card,label("ТЕМА",10,ACID,true),2);
+        add(card,label("Тёмная тема K.C.H.",17,WHITE,true),7);
+        add(card,label("Чёрно-фиолетовая палитра с кислотно-зелёными акцентами и стеклянными элементами.",12,MUTED,false),5);
+        add(card,label("Сейчас доступна одна тема. Переключение оформления добавим отдельно, чтобы не показывать неработающие переключатели.",11,MUTED,false),10);
+        add(card,label("ЯЗЫК",10,ACID,true),16);
+        add(card,label("Русский",17,WHITE,true),7);
+        add(card,label("Другие языки пока не подключены.",12,MUTED,false),5);
+        Button back=button("НАЗАД К НАСТРОЙКАМ",PANEL2,WHITE);
+        add(card,back,18);
+        back.setOnClickListener(v->showSettings());
+        footer();
+    }
+
+    private void showSettingsInfo(String title,String description) {
+        currentScreen="settings";
+        base(title);
+        LinearLayout card=panel();
+        add(root,card,8);
+        add(card,label(description,13,MUTED,false),4);
+        Button back=button("НАЗАД К НАСТРОЙКАМ",PANEL2,WHITE);
+        add(card,back,16);
+        back.setOnClickListener(v->showSettings());
+        footer();
+    }
+
+    private void showAbout() {
+        currentScreen="settings";
+        base("О ПРИЛОЖЕНИИ");
+        LinearLayout card=panel();
+        add(root,card,8);
+        add(card,label("K.C.H. — Kach0ta's Communication Hideout",16,WHITE,true),2);
+        add(card,label("Версия 0.2.0 · Foundation",13,ACID,true),8);
+        add(card,label("В этой версии: профиль и аватар, выход из аккаунта, фиксированный префикс юзернейма, регистрация устройства, локальное хранение подписанных prekey и публикация prekey API.",12,MUTED,false),8);
+        add(card,label("Проект продолжает развиваться. Полный обмен E2EE-сессиями и ratchet ещё не завершены.",11,MUTED,false),8);
+        Button back=button("НАЗАД К НАСТРОЙКАМ",PANEL2,WHITE);
+        add(card,back,18);
+        back.setOnClickListener(v->showSettings());
+        footer();
+    }
+
+    private void showChecks() {
+        currentScreen="settings";
+        base("ПРОВЕРКА УСТРОЙСТВА");
         LinearLayout panel=panel();add(root,panel,8);
         add(panel,label("Внешний вид",18,WHITE,true),2);
         add(panel,label("Тёмная тема K.C.H. с мягкими стеклянными элементами.",13,MUTED,false),8);
@@ -636,10 +728,7 @@ public final class MainActivity extends Activity {
             });
         });
 
-        Button logout=button("ВЫЙТИ ИЗ АККАУНТА",0xFF6B344A,WHITE);
-        add(panel,logout,18);
-        logout.setOnClickListener(v->logoutAccount());
-        Button back=button("НАЗАД К ЧАТАМ",PURPLE,WHITE);add(panel,back,10);back.setOnClickListener(v->renderHome());
+        Button back=button("НАЗАД К НАСТРОЙКАМ",PANEL2,WHITE);add(panel,back,18);back.setOnClickListener(v->showSettings());
         footer();
     }
 
@@ -698,7 +787,7 @@ public final class MainActivity extends Activity {
             try{body.put("username",n);body.put("displayName",display.getText().toString().trim());}catch(Exception ignored){}
             saveProfile(body,info);
         });
-        Button back=button("НАЗАД К ЧАТАМ",PANEL2,WHITE);add(card,back,10);back.setOnClickListener(v->renderHome());
+        Button back=button(accountOpenedFromSettings?"НАЗАД К НАСТРОЙКАМ":"НАЗАД К ЧАТАМ",PANEL2,WHITE);add(card,back,10);back.setOnClickListener(v->{if(accountOpenedFromSettings)showSettings();else renderHome();});
         footer();
     }
 
