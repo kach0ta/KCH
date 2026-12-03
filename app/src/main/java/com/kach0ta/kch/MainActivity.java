@@ -70,6 +70,11 @@ public final class MainActivity extends Activity {
     private final Set<String> selectedChats=new HashSet<>();
     private boolean chatSelectionMode=false;
     private String selectedTab="chats";
+    private final Set<String> selectedMessageIds=new HashSet<>();
+    private boolean messageSelectionMode=false;
+    private LinearLayout conversationSelectionBar;
+    private TextView conversationSelectionCount;
+    private LinearLayout conversationMessageComposer;
     private static final int PICK_AVATAR=701;
     private JSONObject myProfile=new JSONObject();
     private String currentScreen="auth";
@@ -109,7 +114,9 @@ public final class MainActivity extends Activity {
             if(settingsSubpage) showSettings(); else renderHome();
             return;
         }
+        if("conversation".equals(currentScreen) && messageSelectionMode) { clearMessageSelection(); return; }
         if("self_chat".equals(currentScreen) || "conversation".equals(currentScreen)) {
+            clearMessageSelectionState();
             activeConversationId="";
             activeSelfConversationId="";
             conversationMessageList=null;conversationMessageInput=null;
@@ -371,39 +378,50 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private boolean isEnglish() { return prefs != null && prefs.getBoolean("language_en", false); }
+    private String tx(String ru, String en) { return isEnglish() ? en : ru; }
+
     private void renderHome() {
         currentScreen="home";
-        base("ТВОЁ ПРОСТРАНСТВО");
-        LinearLayout top=new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setOrientation(LinearLayout.HORIZONTAL);
-        TextView online=label("● ONLINE",10,ACID,true);
-        top.addView(online);
-        add(root,top,8);
-        EditText search=field("Поиск по чатам",false);
+        base("K.C.H.  /  "+tx("СООБЩЕНИЯ","MESSAGES"));
+        LinearLayout header=new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        add(root,header,4);
+        LinearLayout heading=new LinearLayout(this);
+        heading.setOrientation(LinearLayout.VERTICAL);
+        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        heading.addView(label(tx("Сообщения","Messages"),25,WHITE,true));
+        add(heading,label(tx("Твои разговоры и пространства","Your conversations and spaces"),11,MUTED,false),3);
+        Button compose=button("+",PURPLE,WHITE);
+        header.addView(compose,new LinearLayout.LayoutParams(dp(48),dp(48)));
+        compose.setOnClickListener(v->showStatus(tx("Создание чата подключим следующим этапом.","Chat creation will be added in the next step.")));
+        EditText search=field(tx("Поиск","Search"),false);
         search.setFocusable(false);
-        search.setOnClickListener(v->showStatus("Поиск подключим вместе с экраном чатов."));
-        add(root,search,16);
-
+        search.setOnClickListener(v->showStatus(tx("Поиск по чатам пока не подключён.","Chat search is not connected yet.")));
+        add(root,search,14);
         LinearLayout tabs=new LinearLayout(this);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         tabs.setPadding(dp(3),dp(3),dp(3),dp(3));
         tabs.setBackground(glass(0x6620243A,0x66292B49,24));
-        add(root,tabs,14);
-        addTab(tabs,"Чаты","chats");
-        addTab(tabs,"Каналы","channels");
-
+        add(root,tabs,10);
+        addTab(tabs,tx("Чаты","Chats"),"chats");
+        addTab(tabs,tx("Каналы","Channels"),"channels");
         content=new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        add(root,content,16);
+        add(root,content,10);
         renderTabContent();
         LinearLayout bottom=new LinearLayout(this);
         bottom.setGravity(Gravity.CENTER);
-        bottom.setPadding(dp(8),dp(10),dp(8),dp(10));
+        bottom.setPadding(dp(7),dp(7),dp(7),dp(7));
         bottom.setBackground(glass(0xDD242942,0xCC302B52,22));
-        add(root,bottom,22);
-        Button settings=button("⚙  НАСТРОЙКИ",PANEL2,WHITE);
-        bottom.addView(settings,new LinearLayout.LayoutParams(-1,dp(48)));
+        add(root,bottom,14);
+        Button chats=button(tx("Чаты","Chats"),selectedTab.equals("chats")?0xAA69549A:PANEL2,selectedTab.equals("chats")?WHITE:MUTED);
+        bottom.addView(chats,new LinearLayout.LayoutParams(0,dp(46),1));
+        Button settings=button(tx("Настройки","Settings"),PANEL2,WHITE);
+        LinearLayout.LayoutParams settingsParams=new LinearLayout.LayoutParams(0,dp(46),1);
+        settingsParams.leftMargin=dp(7);bottom.addView(settings,settingsParams);
+        chats.setOnClickListener(v->{selectedTab="chats";renderHome();});
         settings.setOnClickListener(v->showSettings());
         footer();
     }
@@ -419,26 +437,31 @@ public final class MainActivity extends Activity {
     private void renderTabContent() {
         content.removeAllViews();
         if("chats".equals(selectedTab)){
-            add(content,label("ПОСЛЕДНИЕ ДИАЛОГИ",10,MUTED,true),0);
             if(chatSelectionMode) addSelectionToolbar();
-            else add(content,label("Удерживай чат, чтобы выбрать несколько диалогов.",10,MUTED,false),4);
             addRestoreHiddenChats();
             addFavoritesChatCard();
-            if(cachedChats.length()==0){emptyState("Пока тихо","Создай диалог, и он появится здесь.");return;}
+            if(cachedChats.length()==0){
+                emptyState(tx("Здесь появятся твои чаты","Your chats will appear here"),
+                        tx("Начни с Избранного или создай новый диалог.","Start with Saved Messages or create a conversation."));
+                return;
+            }
             ArrayList<JSONObject> ordered=new ArrayList<>();
             for(int i=0;i<cachedChats.length();i++){JSONObject c=cachedChats.optJSONObject(i);if(c!=null)ordered.add(c);}
             Set<String> pinned=prefs.getStringSet("pinned_chats",new HashSet<>());
             Collections.sort(ordered,(a,b)->Boolean.compare(pinned.contains(b.optString("id")),pinned.contains(a.optString("id"))));
             Set<String> hidden=prefs.getStringSet("hidden_chats",new HashSet<>());
+            boolean any=false;
             for(JSONObject c:ordered){
                 if(hidden.contains(c.optString("id"))) continue;
                 String kind=c.optString("kind","chat");
                 String title=c.optString("title","");
-                if(title.isEmpty())title=kind.equals("direct")?"Личный чат":kind.equals("group")?"Группа":"Приватный канал";
-                addChatCard(c.optString("id"),title,kind.equals("direct")?"ЛИЧНЫЙ ДИАЛОГ":kind.equals("group")?"ГРУППА":"КАНАЛ",c.optString("role","member"));
+                if(title.isEmpty())title=kind.equals("direct")?tx("Личный чат","Private chat"):kind.equals("group")?tx("Группа","Group"):tx("Приватный канал","Private channel");
+                addChatCard(c.optString("id"),title,kind.equals("direct")?tx("ЛИЧНЫЙ ДИАЛОГ","DIRECT CHAT"):kind.equals("group")?tx("ГРУППА","GROUP"):tx("КАНАЛ","CHANNEL"),c.optString("role","member"));
+                any=true;
             }
+            if(!any) emptyState(tx("Список пока пуст","Nothing here yet"),tx("Скрытые чаты можно восстановить выше.","Hidden chats can be restored above."));
         }else{
-            emptyState("Каналы","Твои приватные каналы будут здесь.");
+            emptyState(tx("Каналы","Channels"),tx("Твои приватные каналы будут здесь.","Your private channels will appear here."));
         }
     }
 
@@ -590,53 +613,148 @@ public final class MainActivity extends Activity {
         activeConversationId=id;
         activeConversationTitle=title;
         activeConversationKind=kind;
+        messageSelectionMode=false;selectedMessageIds.clear();
         currentScreen="conversation";
-        base("ЗАЩИЩЁННЫЙ ДИАЛОГ");
-        LinearLayout card=panel();add(root,card,8);
-        add(card,label(title,20,WHITE,true),2);
-        add(card,label("Отправка доступна после ручной проверки отпечатка устройства. Сервер хранит только зашифрованные конверты.",12,MUTED,false),8);
-        TextView statusLine=label("Получаем участников и ключи…",11,CYAN,false);add(card,statusLine,10);
-        LinearLayout devices=new LinearLayout(this);devices.setOrientation(LinearLayout.VERTICAL);add(card,devices,4);
-        Button refresh=button("ОБНОВИТЬ КЛЮЧИ И СООБЩЕНИЯ",PANEL2,WHITE);add(card,refresh,12);
-        refresh.setOnClickListener(v->{
-            loadConversationDevices(id,devices,statusLine);
-            loadConversationMessages(id,conversationMessageList,conversationMessageStatus);
-        });
-        LinearLayout messagesCard=panel();add(root,messagesCard,10);
-        add(messagesCard,label("ЗАШИФРОВАННЫЕ СООБЩЕНИЯ",10,ACID,true),2);
-        conversationMessageStatus=label("Загружаем историю…",11,MUTED,false);
-        add(messagesCard,conversationMessageStatus,6);
-        conversationMessageScroll=new ScrollView(this);
-        conversationMessageList=new LinearLayout(this);
-        conversationMessageList.setOrientation(LinearLayout.VERTICAL);
-        conversationMessageScroll.addView(conversationMessageList);
-        messagesCard.addView(conversationMessageScroll,new LinearLayout.LayoutParams(-1,dp(340)));
-        LinearLayout composer=new LinearLayout(this);
-        composer.setOrientation(LinearLayout.HORIZONTAL);
-        composer.setGravity(Gravity.CENTER_VERTICAL);
-        add(messagesCard,composer,10);
-        conversationMessageInput=field("Сообщение",false);
-        composer.addView(conversationMessageInput,new LinearLayout.LayoutParams(0,dp(48),1));
-        Button send=button("ОТПРАВИТЬ",PURPLE,WHITE);
-        LinearLayout.LayoutParams sendParams=new LinearLayout.LayoutParams(-2,dp(48));
-        sendParams.leftMargin=dp(6);composer.addView(send,sendParams);
-        send.setOnClickListener(v->sendConversationMessage());
-        conversationMessageInput.setOnEditorActionListener((v,action,event)->{
-            sendConversationMessage();return true;
-        });
-        Button back=button("НАЗАД К ЧАТАМ",PANEL2,WHITE);add(root,back,12);
+        base("");
+        LinearLayout top=new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        add(root,top,4);
+        Button back=button("‹",PANEL2,WHITE);
+        top.addView(back,new LinearLayout.LayoutParams(dp(42),dp(44)));
         back.setOnClickListener(v->{
             activeConversationId="";
             conversationMessageList=null;conversationMessageInput=null;
             conversationMessageStatus=null;conversationMessageScroll=null;
-            conversationSending=false;
-            conversationSendToken="";
+            conversationMessageComposer=null;conversationSelectionBar=null;
+            conversationSending=false;conversationSendToken="";
             queuedConversationChunks=null;queuedConversationChunkIndex=0;
-            renderHome();
+            clearMessageSelectionState();renderHome();
         });
+        LinearLayout titleColumn=new LinearLayout(this);
+        titleColumn.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams titleParams=new LinearLayout.LayoutParams(0,-2,1);
+        titleParams.leftMargin=dp(9);top.addView(titleColumn,titleParams);
+        titleColumn.addView(label(title,18,WHITE,true));
+        add(titleColumn,label(tx("был(а) недавно","last seen recently"),10,MUTED,false),2);
+        Button audio=button("☎",PANEL2,CYAN);
+        LinearLayout.LayoutParams callParams=new LinearLayout.LayoutParams(dp(42),dp(42));
+        callParams.leftMargin=dp(4);top.addView(audio,callParams);
+        audio.setOnClickListener(v->showCallPreparation(false));
+        Button video=button("▣",PANEL2,PURPLE);
+        LinearLayout.LayoutParams videoParams=new LinearLayout.LayoutParams(dp(42),dp(42));
+        videoParams.leftMargin=dp(4);top.addView(video,videoParams);
+        video.setOnClickListener(v->showCallPreparation(true));
+
+        LinearLayout security=panel();
+        security.setPadding(dp(11),dp(8),dp(11),dp(8));
+        add(root,security,7);
+        TextView statusLine=label(tx("Защита и устройства","Security and devices"),11,CYAN,true);
+        security.addView(statusLine);
+        LinearLayout devices=new LinearLayout(this);devices.setOrientation(LinearLayout.VERTICAL);
+        devices.setVisibility(View.GONE);add(security,devices,5);
+        Button deviceToggle=button(tx("ПРОВЕРИТЬ УСТРОЙСТВА","CHECK DEVICES"),PANEL2,MUTED);
+        add(security,deviceToggle,5);
+        deviceToggle.setOnClickListener(v->{
+            devices.setVisibility(devices.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);
+            if(devices.getChildCount()==0)loadConversationDevices(id,devices,statusLine);
+        });
+
+        LinearLayout messagesCard=panel();
+        messagesCard.setPadding(dp(10),dp(10),dp(10),dp(10));
+        add(root,messagesCard,8);
+        conversationSelectionBar=new LinearLayout(this);
+        conversationSelectionBar.setOrientation(LinearLayout.HORIZONTAL);
+        conversationSelectionBar.setGravity(Gravity.CENTER_VERTICAL);
+        conversationSelectionBar.setVisibility(View.GONE);
+        messagesCard.addView(conversationSelectionBar);
+        conversationSelectionCount=label("",13,ACID,true);
+        conversationSelectionBar.addView(conversationSelectionCount,new LinearLayout.LayoutParams(0,dp(42),1));
+        Button copySelected=button(tx("КОПИРОВАТЬ","COPY"),PANEL2,WHITE);
+        conversationSelectionBar.addView(copySelected,new LinearLayout.LayoutParams(-2,dp(40)));
+        Button cancelSelected=button("×",PANEL2,MUTED);
+        LinearLayout.LayoutParams cancelParams=new LinearLayout.LayoutParams(dp(40),dp(40));
+        cancelParams.leftMargin=dp(5);conversationSelectionBar.addView(cancelSelected,cancelParams);
+        copySelected.setOnClickListener(v->copySelectedMessages());
+        cancelSelected.setOnClickListener(v->clearMessageSelection());
+
+        conversationMessageStatus=label(tx("Загружаем историю…","Loading messages…"),10,MUTED,false);
+        add(messagesCard,conversationMessageStatus,4);
+        conversationMessageScroll=new ScrollView(this);
+        conversationMessageScroll.setFillViewport(false);
+        conversationMessageList=new LinearLayout(this);
+        conversationMessageList.setOrientation(LinearLayout.VERTICAL);
+        conversationMessageScroll.addView(conversationMessageList);
+        messagesCard.addView(conversationMessageScroll,new LinearLayout.LayoutParams(-1,dp(390)));
+        conversationMessageComposer=new LinearLayout(this);
+        conversationMessageComposer.setOrientation(LinearLayout.HORIZONTAL);
+        conversationMessageComposer.setGravity(Gravity.CENTER_VERTICAL);
+        add(messagesCard,conversationMessageComposer,8);
+        conversationMessageInput=field(tx("Сообщение","Message"),false);
+        conversationMessageComposer.addView(conversationMessageInput,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button send=button("➤",PURPLE,WHITE);
+        LinearLayout.LayoutParams sendParams=new LinearLayout.LayoutParams(dp(52),dp(48));
+        sendParams.leftMargin=dp(6);conversationMessageComposer.addView(send,sendParams);
+        send.setOnClickListener(v->sendConversationMessage());
+        conversationMessageInput.setOnEditorActionListener((v,action,event)->{sendConversationMessage();return true;});
         footer();
         loadConversationDevices(id,devices,statusLine);
         loadConversationMessages(id,conversationMessageList,conversationMessageStatus);
+    }
+
+    private void clearMessageSelectionState() {
+        messageSelectionMode=false;
+        selectedMessageIds.clear();
+    }
+
+    private void updateMessageSelectionUi() {
+        if(conversationSelectionBar!=null)conversationSelectionBar.setVisibility(messageSelectionMode?View.VISIBLE:View.GONE);
+        if(conversationSelectionCount!=null)conversationSelectionCount.setText(tx("Выбрано: ","Selected: ")+selectedMessageIds.size());
+        if(conversationMessageComposer!=null)conversationMessageComposer.setVisibility(messageSelectionMode?View.GONE:View.VISIBLE);
+    }
+
+    private void clearMessageSelection() {
+        clearMessageSelectionState();
+        if(conversationMessageList!=null&&conversationMessageStatus!=null)
+            loadConversationMessages(activeConversationId,conversationMessageList,conversationMessageStatus);
+        updateMessageSelectionUi();
+    }
+
+    private void toggleMessageSelection(String id) {
+        if(!messageSelectionMode)messageSelectionMode=true;
+        if(selectedMessageIds.contains(id))selectedMessageIds.remove(id);else selectedMessageIds.add(id);
+        if(selectedMessageIds.isEmpty())messageSelectionMode=false;
+        updateMessageSelectionUi();
+        if(conversationMessageList!=null&&conversationMessageStatus!=null)
+            loadConversationMessages(activeConversationId,conversationMessageList,conversationMessageStatus);
+    }
+
+    private void copySelectedMessages() {
+        if(selectedMessageIds.isEmpty())return;
+        StringBuilder copied=new StringBuilder();
+        for(int i=0;i<conversationMessageList.getChildCount();i++){
+            View row=conversationMessageList.getChildAt(i);
+            Object tag=row.getTag();
+            if(tag instanceof JSONObject){
+                JSONObject item=(JSONObject)tag;
+                if(selectedMessageIds.contains(item.optString("id",""))){
+                    if(copied.length()>0)copied.append("\n");
+                    copied.append(item.optString("text",""));
+                }
+            }
+        }
+        if(copied.length()>0){
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("KCH messages",copied.toString()));
+            android.widget.Toast.makeText(this,tx("Сообщения скопированы","Messages copied"),android.widget.Toast.LENGTH_SHORT).show();
+        }
+        clearMessageSelection();
+    }
+
+    private void showCallPreparation(boolean videoCall) {
+        showSettingsInfo(tx("ЗВОНКИ","CALLS"),
+                videoCall?tx("Видео-звонки: интерфейс подготовлен, но передача аудио/видео ещё не подключена. Следующий этап: WebRTC и серверная сигнализация.","Video calls: the UI entry point is ready, but audio/video transport is not connected. Next: WebRTC and server signaling.")
+                :tx("Аудиозвонки: интерфейс подготовлен, но передача аудио ещё не подключена. Следующий этап: WebRTC, разрешение микрофона и серверная сигнализация.","Audio calls: the UI entry point is ready, but audio transport is not connected. Next: WebRTC, microphone permission and server signaling."));
     }
 
     private void loadConversationDevices(String conversationId,LinearLayout devices,TextView statusLine) {
@@ -1043,28 +1161,37 @@ public final class MainActivity extends Activity {
                             conversationMessageList!=list)return;
                     list.removeAllViews();
                     for(JSONObject item:visible){
+                        String messageId=item.optString("id","");
                         boolean own=myId.equals(item.optString("senderUserId",""));
+                        boolean selected=selectedMessageIds.contains(messageId);
                         LinearLayout row=new LinearLayout(this);
                         row.setOrientation(LinearLayout.HORIZONTAL);
                         row.setGravity(own?Gravity.RIGHT:Gravity.LEFT);
-                        add(list,row,5);
+                        row.setTag(item);
+                        add(list,row,4);
                         LinearLayout bubble=new LinearLayout(this);
                         bubble.setOrientation(LinearLayout.VERTICAL);
-                        bubble.setPadding(dp(12),dp(9),dp(12),dp(9));
-                        bubble.setBackground(glass(own?0xDD51417C:0xDD252B43,own?0xCC342E55:0xCC1B2236,17));
+                        bubble.setPadding(dp(13),dp(10),dp(13),dp(10));
+                        GradientDrawable bubbleBg=glass(selected?0xFF485A82:(own?0xDD51417C:0xDD252B43),selected?0xFF514477:(own?0xCC342E55:0xCC1B2236),18);
+                        if(selected)bubbleBg.setStroke(dp(2),ACID);
+                        bubble.setBackground(bubbleBg);
                         LinearLayout.LayoutParams bubbleParams=new LinearLayout.LayoutParams(
-                                (int)(getResources().getDisplayMetrics().widthPixels*.80f),-2);
+                                (int)(getResources().getDisplayMetrics().widthPixels*.82f),-2);
                         row.addView(bubble,bubbleParams);
-                        add(bubble,label(own?"Ты":"Собеседник",10,own?ACID:CYAN,true),0);
+                        add(bubble,label(own?tx("Ты","You"):tx("Собеседник","Contact"),10,own?ACID:CYAN,true),0);
                         TextView text=label(item.optString("text",""),14,WHITE,false);
-                        text.setTextIsSelectable(true);
                         text.setLineSpacing(dp(2),1f);
                         add(bubble,text,4);
+                        View.OnClickListener click=v->{if(messageSelectionMode)toggleMessageSelection(messageId);};
+                        View.OnLongClickListener longClick=v->{if(!messageSelectionMode){messageSelectionMode=true;selectedMessageIds.clear();}toggleMessageSelection(messageId);return true;};
+                        row.setOnClickListener(click);bubble.setOnClickListener(click);
+                        row.setOnLongClickListener(longClick);bubble.setOnLongClickListener(longClick);
                     }
+                    updateMessageSelectionUi();
                     statusLine.setText("Сообщений: "+visible.size()+
                             (lockedCount>0?" · недоступно на этом устройстве: "+lockedCount:"")+
                             " · расшифрованный текст хранится только локально");
-                    if(conversationMessageScroll!=null)
+                            if(conversationMessageScroll!=null && !messageSelectionMode)
                         conversationMessageScroll.post(()->conversationMessageScroll.fullScroll(View.FOCUS_DOWN));
                 });
             }catch(Exception e){
@@ -1333,9 +1460,15 @@ public final class MainActivity extends Activity {
         add(card,label("Плавная непрерывная анимация. Отключение сохраняется между запусками.",11,MUTED,false),4);
         Button snowToggle=button(snowEnabled?"ВЫКЛЮЧИТЬ СНЕГ":"ВКЛЮЧИТЬ СНЕГ",PURPLE,WHITE);add(card,snowToggle,8);
         snowToggle.setOnClickListener(v->{prefs.edit().putBoolean("snow_enabled",!snowEnabled).apply();showAppearance();});
-        add(card,label("ЯЗЫК",10,ACID,true),16);
-        add(card,label("Русский",17,WHITE,true),7);
-        add(card,label("Другие языки пока не подключены.",12,MUTED,false),5);
+        add(card,label("ЯЗЫК / LANGUAGE",10,ACID,true),16);
+        add(card,label(isEnglish()?"English":"Русский",17,WHITE,true),7);
+        add(card,label("Выбери язык интерфейса.",12,MUTED,false),5);
+        Button russian=button("РУССКИЙ",prefs.getBoolean("language_en",false)?PANEL2:PURPLE,WHITE);
+        add(card,russian,7);
+        russian.setOnClickListener(v->{prefs.edit().putBoolean("language_en",false).apply();showAppearance();});
+        Button english=button("ENGLISH",prefs.getBoolean("language_en",false)?PURPLE:PANEL2,WHITE);
+        add(card,english,7);
+        english.setOnClickListener(v->{prefs.edit().putBoolean("language_en",true).apply();showAppearance();});
         Button back=button("НАЗАД К НАСТРОЙКАМ",PANEL2,WHITE);
         add(card,back,18);
         back.setOnClickListener(v->showSettings());
