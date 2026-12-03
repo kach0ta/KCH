@@ -240,6 +240,13 @@ const server = createServer(async (req, res) => {
       });
     }
 
+    if (req.method === "POST" && path === "/v1/auth/logout") {
+      const raw = req.headers.authorization?.replace(/^Bearer\\s+/i, "");
+      if (!raw) return error(res, "unauthorized", 401);
+      const result = db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha(raw));
+      return reply(res, { ok: true, revoked: result.changes > 0 });
+    }
+
     const me = currentUser(req);
     if (!me) return error(res, "unauthorized", 401);
 
