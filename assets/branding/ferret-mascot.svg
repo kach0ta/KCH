@@ -1,97 +1,161 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" role="img" aria-labelledby="title desc">
-  <title id="title">K.C.H. Ferret</title>
-  <desc id="desc">A refined sable ferret profile with a long neck and characteristic narrow muzzle, drawn in the Antique Paper palette.</desc>
+  <title id="title">K.C.H. Ferret mascot</title>
+  <desc id="desc">A compact, full-body sable ferret mascot with a long curved body, short legs, rounded ears and a distinctive masked face. Antique Paper palette.</desc>
 
-  <!-- Main silhouette: one continuous, unmistakably long mustelid profile. -->
+  <!-- Tail: long, flexible and tapered, curling back toward the body. -->
   <path fill="#29251F" d="
-    M255 286
-    C241 244 247 194 281 153
-    C319 107 379 82 448 87
-    C510 91 555 119 579 163
-    C598 197 603 222 625 240
-    C644 256 676 260 705 278
-    C727 292 735 312 722 329
-    C712 343 688 345 663 345
-    C647 345 635 353 623 368
-    C603 394 578 417 548 430
-    C522 442 500 448 483 457
-    C478 518 494 579 526 641
-    C546 681 563 713 566 738
-    C485 766 310 766 218 733
-    C223 687 243 640 260 593
-    C283 527 289 468 276 417
-    C263 374 249 331 255 286Z"/>
+    M258 600
+    C194 632 128 625 91 580
+    C61 544 72 495 109 476
+    C139 460 173 470 183 495
+    C191 515 177 535 159 536
+    C145 537 136 528 137 516
+    C138 507 146 501 154 504
+    C149 489 127 485 111 499
+    C91 517 96 548 120 568
+    C151 594 198 592 246 565Z"/>
 
-  <!-- Soft inner ear, small and rounded rather than pointed. -->
-  <path fill="#A65338" d="
-    M292 195
-    C284 165 303 137 333 130
-    C363 123 389 145 390 175
-    C391 199 374 219 349 222
-    C323 225 301 214 292 195Z"/>
+  <!-- Main body, deliberately elongated and low to the ground. -->
+  <path fill="#29251F" d="
+    M270 451
+    C322 411 397 392 484 410
+    C568 427 626 484 641 552
+    C652 604 626 649 579 672
+    C533 695 473 687 426 674
+    C375 660 334 654 282 675
+    C244 690 211 677 207 648
+    C203 622 226 601 258 588
+    C291 574 315 552 317 523
+    C319 493 294 471 270 451Z"/>
 
-  <!-- Warm face plane: long forehead and tapering bridge. -->
+  <!-- Cream underside follows the long, low belly. -->
   <path fill="#E8D8B9" d="
-    M333 166
-    C370 128 431 116 483 133
-    C531 149 558 187 570 231
-    C580 268 590 292 620 309
-    C642 322 675 321 697 317
-    C684 331 660 332 638 333
-    C616 334 599 350 581 371
-    C553 403 515 420 475 424
-    C429 428 390 410 365 377
-    C338 341 323 291 319 244
-    C316 211 320 185 333 166Z"/>
+    M300 570
+    C354 548 403 548 456 563
+    C510 578 558 608 601 602
+    C590 641 555 660 514 658
+    C465 655 422 635 375 634
+    C334 633 296 651 258 660
+    C252 640 269 619 299 602
+    C319 590 322 580 300 570Z"/>
 
-  <!-- Dark sable mask over the eye, angled toward the muzzle. -->
+  <!-- Short sturdy legs and paws. -->
   <path fill="#29251F" d="
-    M390 220
-    C414 188 453 179 488 195
-    C513 207 529 231 536 260
-    C512 279 481 290 447 285
-    C421 280 400 260 390 220Z"/>
-
-  <!-- Eye: restrained, alert, not cartoonishly cute. -->
-  <ellipse cx="466" cy="235" rx="10" ry="13" fill="#D2B887"/>
-  <ellipse cx="470" cy="236" rx="4.5" ry="7" fill="#29251F"/>
-
-  <!-- Nose leather and the subtle mouth line. -->
+    M300 626 C283 651 276 680 282 708
+    C287 727 311 733 329 722
+    C340 714 336 700 329 685
+    L346 642Z"/>
   <path fill="#29251F" d="
-    M699 302
-    C712 300 724 306 725 315
-    C726 325 712 331 696 328
-    C688 322 689 310 699 302Z"/>
-  <path d="M701 329 C690 341 674 344 658 340"
-    fill="none" stroke="#29251F" stroke-width="5" stroke-linecap="round"/>
+    M485 639 C475 666 478 697 493 718
+    C506 736 533 731 542 713
+    C548 701 536 688 526 676
+    L530 646Z"/>
+  <path fill="#A65338" d="
+    M285 710 C299 718 316 719 331 711
+    C334 724 323 736 306 738
+    C291 738 281 727 285 710Z"/>
+  <path fill="#A65338" d="
+    M493 711 C509 719 526 717 541 706
+    C548 720 536 734 519 736
+    C503 736 493 726 493 711Z"/>
 
-  <!-- Cream lower jaw and throat, following the real elongated profile. -->
+  <!-- Neck rises naturally out of the shoulders, not as a separate tube. -->
+  <path fill="#29251F" d="
+    M386 444
+    C369 389 365 333 382 278
+    C399 224 442 190 493 194
+    C548 198 580 242 574 293
+    C568 344 531 386 489 412
+    C458 431 430 450 416 480Z"/>
+
+  <!-- Head silhouette with rounded crown and small rounded ears. -->
+  <path fill="#29251F" d="
+    M389 271
+    C374 245 377 214 397 194
+    C416 174 446 171 469 183
+    C493 156 536 158 558 184
+    C579 209 574 243 558 266
+    C573 287 570 318 555 341
+    C534 373 501 389 464 385
+    C426 382 394 357 382 324
+    C373 304 376 285 389 271Z"/>
+
+  <!-- Inner ears, soft and rounded. -->
+  <path fill="#A65338" d="
+    M397 230 C386 211 397 190 416 188
+    C435 186 448 203 444 222
+    C439 239 411 246 397 230Z"/>
+  <path fill="#A65338" d="
+    M515 190 C532 176 553 185 558 204
+    C563 222 549 238 531 235
+    C514 232 503 204 515 190Z"/>
+
+  <!-- Cream facial field. Broad forehead, tapering cheeks, no pointed bird-like bill. -->
+  <path fill="#E8D8B9" d="
+    M414 245
+    C424 214 451 198 480 201
+    C514 203 540 226 546 256
+    C552 284 541 319 520 341
+    C504 358 484 368 463 365
+    C439 362 418 345 407 323
+    C394 297 399 268 414 245Z"/>
+
+  <!-- Classic sable mask, gently swept around both eyes. -->
+  <path fill="#29251F" d="
+    M405 274
+    C414 245 438 230 461 238
+    C473 242 482 253 486 267
+    C474 281 456 291 433 290
+    C420 289 410 284 405 274Z"/>
+  <path fill="#29251F" d="
+    M486 267
+    C491 248 508 237 526 244
+    C541 250 548 265 546 280
+    C532 292 511 296 494 286
+    C490 280 487 274 486 267Z"/>
+
+  <!-- Eyes: small, dark and alert. -->
+  <ellipse cx="447" cy="264" rx="7" ry="9" fill="#E8D8B9"/>
+  <ellipse cx="517" cy="267" rx="7" ry="9" fill="#E8D8B9"/>
+  <ellipse cx="449" cy="265" rx="3.2" ry="5.5" fill="#29251F"/>
+  <ellipse cx="519" cy="268" rx="3.2" ry="5.5" fill="#29251F"/>
+
+  <!-- Two soft muzzle pads make the short ferret muzzle unmistakable. -->
   <path fill="#D2B887" d="
-    M635 350
-    C611 377 588 403 555 420
-    C526 435 497 442 474 452
-    C463 493 472 552 496 610
-    C513 651 540 697 548 730
-    C474 750 333 749 239 722
-    C250 674 274 621 290 568
-    C307 512 310 461 296 414
-    C329 442 367 458 409 459
-    C461 461 511 445 550 419
-    C585 395 607 365 635 350Z"/>
+    M443 302
+    C449 285 468 282 481 294
+    C489 302 488 316 477 325
+    C465 335 448 330 442 318
+    C439 313 440 307 443 302Z"/>
+  <path fill="#D2B887" d="
+    M479 294
+    C492 282 511 285 517 302
+    C520 307 521 313 518 318
+    C512 330 495 335 483 325
+    C472 316 471 302 479 294Z"/>
+  <path fill="#29251F" d="
+    M469 294
+    C475 286 486 286 492 294
+    C496 301 489 309 481 309
+    C473 309 465 301 469 294Z"/>
+  <path d="M481 309 C479 320 471 325 462 325 M481 309 C483 320 491 325 500 325"
+    fill="none" stroke="#29251F" stroke-width="3.8" stroke-linecap="round"/>
 
-  <!-- Fine whiskers, kept sparse so the silhouette remains clean at small sizes. -->
-  <g fill="none" stroke="#29251F" stroke-width="3.5" stroke-linecap="round">
-    <path d="M625 356 C670 351 704 355 737 369"/>
-    <path d="M620 369 C663 378 693 393 717 411"/>
-    <path d="M607 380 C642 399 663 418 677 439"/>
-  </g>
+  <!-- Whisker dots and restrained whiskers. -->
   <g fill="#29251F">
-    <circle cx="612" cy="357" r="3.5"/>
-    <circle cx="608" cy="369" r="3"/>
-    <circle cx="599" cy="380" r="2.8"/>
+    <circle cx="451" cy="314" r="2.7"/>
+    <circle cx="460" cy="321" r="2.4"/>
+    <circle cx="510" cy="314" r="2.7"/>
+    <circle cx="501" cy="321" r="2.4"/>
+  </g>
+  <g fill="none" stroke="#29251F" stroke-width="2.2" stroke-linecap="round">
+    <path d="M448 316 C433 312 421 310 411 311"/>
+    <path d="M449 324 C433 327 423 332 414 339"/>
+    <path d="M514 316 C529 312 541 310 551 311"/>
+    <path d="M513 324 C529 327 539 332 548 339"/>
   </g>
 
-  <!-- A single restrained chest highlight finishes the neck. -->
-  <path d="M331 690 C374 704 431 708 477 697"
-    fill="none" stroke="#E8D8B9" stroke-width="7" stroke-linecap="round" opacity=".85"/>
+  <!-- A quiet highlight on the shoulder separates head from body at small scale. -->
+  <path d="M385 455 C403 467 425 474 447 472"
+    fill="none" stroke="#71816B" stroke-width="6" stroke-linecap="round"/>
 </svg>
